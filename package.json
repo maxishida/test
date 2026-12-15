@@ -1,0 +1,12 @@
+{
+  "name": "leonida-sem-fake",
+  "private": true,
+  "version": "1.0.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node tools/decode-assets.js",
+    "start": "node server.js"
+  }
+}
