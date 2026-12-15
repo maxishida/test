@@ -1,12 +1,1 @@
-{
-  "name": "leonida-sem-fake",
-  "private": true,
-  "version": "1.0.0",
-  "engines": {
-    "node": ">=20"
-  },
-  "scripts": {
-    "build": "node tools/decode-assets.js",
-    "start": "node server.js"
-  }
-}
+{"name":"leonida-world","private":true,"engines":{"node":">=22"},"scripts":{"build":"node --check commerce.mjs && node --check dist/app.js && cp node_modules/pdfjs-dist/build/pdf.mjs node_modules/pdfjs-dist/build/pdf.worker.mjs dist/","start":"node commerce.mjs"},"dependencies":{"pg":"^8.13.1","stripe":"^18.5.0","pdfjs-dist":"5.4.296"}}
