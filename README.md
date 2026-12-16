@@ -1,1 +1,0 @@
-# Leonida Sem Fake — landing\n\nLanding pública do guia não oficial da Code Community. Checkout e área de membros ainda não estão ativos nesta publicação.\n
