@@ -20,11 +20,11 @@ export const SERVICES: Service[] = [
   { id: 'mercari', name: 'Mercari', note: 'margem est. +¥2.800', ms: 28 },
   { id: 'lowticket', name: 'Low ticket', note: 'pronto · R$27 x R$37', ms: 27 },
   { id: 'funil', name: 'Funil', note: 'aguarda Hotlink', ms: 42 },
-  { id: 'prompthub', name: 'PromptHub', note: '42 posts · não linkado', ms: 0 },
+  { id: 'hotlink', name: 'Hotlink', note: 'aguarda Max afiliar', ms: 0 },
 ]
 export const DEPLOY = SERVICES.length - 1
 
-export const RELEASE = { bad: 'não linkado', good: 'linkado', failedAt: '28/12' }
+export const RELEASE = { bad: 'sem Hotlink', good: 'com Hotlink', failedAt: '29/12' }
 
 /** Receita realizada em 28/12/2026: zero, sem maquiagem. */
 export const REVENUE = 0
@@ -60,10 +60,9 @@ export const AGENDA = [
 
 /** Plano para destravar o funil, passo a passo. `share` = quanto do anel volta a ficar inteiro. */
 export const STEPS: { source: string; text: string; seconds: number; share: number }[] = [
-  { source: 'max', text: 'linkar @ishidamaxprompthub', seconds: 0.55, share: 0.15 },
   { source: 'max', text: 'afiliar e mandar o Hotlink', seconds: 0.6, share: 0.3 },
   { source: 'caju', text: 'página ponte + UTM no ar', seconds: 0.75, share: 0.45 },
-  { source: 'caju', text: 'publicar 42 posts · 6/dia', seconds: 0.6, share: 0.6 },
+  { source: 'caju', text: 'conteúdo Shorts/TikTok/Threads + DM', seconds: 0.6, share: 0.6 },
   { source: 'caju', text: 'conteúdo demonstração 14 dias', seconds: 0.65, share: 0.75 },
   { source: 'ceo', text: 'medir clique → conversa → venda', seconds: 0.6, share: 0.9 },
   { source: 'ceo', text: 'primeira venda real no CEO 08:00', seconds: 0.55, share: 1 },

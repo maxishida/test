@@ -35,7 +35,7 @@ const EVENTS: [string, string, string, Tone][] = [
 /** Registro da operação: eventos reais de 28/12/2026 em rotação, sem tráfego inventado. */
 export function traffic(n: number, seconds: number, broken: boolean): LogLine {
   const line = (source: string, text: string, result: string, tone: Tone = 'plain'): LogLine => ({ n, time: clockAt(seconds), source, text, result, tone })
-  if (broken && n % 13 === 6) return line('prompthub', '@ishidamaxprompthub não linkado', 'TRAVADO', 'bad')
+  if (broken && n % 13 === 6) return line('funil', 'aguarda Hotlink do Max', 'ESPERA', 'warn')
   const [source, text, result, tone] = pick(EVENTS, n + 1)
   return line(source, text, result, tone)
 }

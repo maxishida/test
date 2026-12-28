@@ -155,9 +155,9 @@ export class Assistant {
       this.sounds.effect('click', 0.7)
       if (id === 'details') {
         await this.wait(0.25)
-        this.call('prompthub.status()', 'não linkado')
-        this.set({ readout: { label: 'PromptHub', value: 'TRAVADO', note: '42 posts prontos, 0 publicados', tone: 'bad' } })
-        await this.read('O PromptHub não está linkado na Central de Contas. Sem isso, quarenta e dois posts prontos não publicam e o funil não vende.')
+        this.call('funil.status()', 'sem Hotlink')
+        this.set({ readout: { label: 'Funil', value: 'ESPERA', note: 'estrutura pronta, falta Hotlink', tone: 'bad' } })
+        await this.read('A estrutura do funil está pronta. Falta só o Hotlink: sem ele, não há checkout de afiliado para vender.')
         this.ask(false)
         return
       }
@@ -192,7 +192,7 @@ export class Assistant {
     if (has('sleep', 'stand down', 'goodbye', 'good night', 'parar', 'dormir', 'tchau', 'desliga')) return this.sleep()
     if (has('revenue', 'sales', 'money', 'receita', 'dinheiro', 'grana', 'venda', 'mercari', 'margem')) return this.tell('revenue')
     if (has('visitor', 'people', 'traffic', 'online', 'gta', 'seguidor', 'views', 'audiencia', 'novelinha')) return this.tell('visitors')
-    if (has('server', 'latency', 'health', 'speed', 'ambiente', 'frente', 'funil', 'prompthub')) return this.tell('servers')
+    if (has('server', 'latency', 'health', 'speed', 'ambiente', 'frente', 'funil', 'hotlink')) return this.tell('servers')
     if (has('update', 'brief', 'status', 'morning', 'hey', 'atualizar', 'resumo', 'bom dia', 'jarvis')) return this.update()
     this.script(async () => {
       if (!this.view.open) await this.unfold()
@@ -294,8 +294,8 @@ export class Assistant {
       this.to({ turn: 0.42 }, 3.8, 'sine.out')
       this.call('ambientes.status()', '5 / 6')
       await this.wait(0.45)
-      this.land({ label: 'ambientes andando', value: '5 / 6', note: 'PromptHub travado', tone: 'plain' })
-      await this.read('Ambientes: cinco de seis andando. GTA, novelinha, Mercari, low ticket e funil prontos. O PromptHub está travado.')
+      this.land({ label: 'ambientes andando', value: '5 / 6', note: 'Hotlink pendente', tone: 'plain' })
+      await this.read('Ambientes: cinco de seis andando. GTA, novelinha, Mercari, low ticket e funil prontos. Falta o Hotlink.')
     }
     await this.wait(0.16)
   }
@@ -306,7 +306,7 @@ export class Assistant {
     this.core.tip = 0
     this.to({ floor: 0, face: 1 }, 1.0, 'power3.inOut')
     this.others(0.32)
-    this.call('funil.bloqueio()', 'PromptHub')
+    this.call('funil.bloqueio()', 'Hotlink')
     const ring = this.core.rings[DEPLOY]
     await this.wait(0.3)
     this.sounds.effect('alert')
@@ -314,8 +314,8 @@ export class Assistant {
     this.core.glitch = 1
     this.to({ glitch: 0 }, 0.7, 'power2.in')
     gsap.to(ring, { alert: 1, light: 1.5, whole: 0.5, duration: 0.3 })
-    this.set({ landed: true, readout: { label: 'bloqueio do funil', value: 'TRAVADO', note: 'PromptHub não linkado', tone: 'bad' } })
-    await this.read('Mas um bloqueio segura o dinheiro: o PromptHub não está linkado e falta o Hotlink. Quer o plano para destravar?')
+    this.set({ landed: true, readout: { label: 'bloqueio do funil', value: 'TRAVADO', note: 'falta Hotlink', tone: 'bad' } })
+    await this.read('Mas um bloqueio segura o dinheiro: falta o Hotlink. Quer o plano para destravar?')
     this.ask(false)
   }
   private ask(again: boolean) {
@@ -377,8 +377,8 @@ export class Assistant {
     this.push({ n: this.lineN, time: clockAt(this.now), source: 'funil', text: 'plano de destravar completo', result: 'OK', tone: 'good', mark: true })
     this.call('funil.status()', 'pronto p/ vender')
     await this.wait(0.3)
-    this.set({ readout: { label: 'funil', value: 'PRONTO', note: 'aguarda tuas duas chaves', tone: 'good' } })
-    await this.read('Plano pronto, Max. Só faltam as tuas duas chaves: linkar o PromptHub e mandar o Hotlink.')
+    this.set({ readout: { label: 'funil', value: 'PRONTO', note: 'aguarda teu Hotlink', tone: 'good' } })
+    await this.read('Plano pronto, Max. Só falta a tua chave: mandar o Hotlink.')
     await this.settle()
   }
   private async stuck(line: LogLine) {
