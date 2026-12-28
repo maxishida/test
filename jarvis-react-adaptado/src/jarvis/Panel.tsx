@@ -8,7 +8,7 @@ export function Panel({ id, title, code, aside, onOpen, children }: { id: PanelI
   const view = useView()
   const box = PANELS[id]
   const state = view.focus === id ? 'front' : view.focus ? 'back' : 'rest'
-  const ask = onOpen && view.open && (view.phase === 'ready' || view.phase === 'speaking')
+  void onOpen
   return (
     <div className="jv-slot jv-zone" data-panel={id} data-side={box.x < 700 ? 'left' : 'right'} style={{ left: box.x, top: box.y, width: box.w, height: box.h }}>
       <section className="jv-panel" data-state={state} data-landed={state === 'front' && view.landed} data-bad={id === 'services' && state === 'front' && view.landed && view.deploy === 'failed' && view.readout?.tone === 'bad'} aria-label={title}>
@@ -16,13 +16,7 @@ export function Panel({ id, title, code, aside, onOpen, children }: { id: PanelI
           <i className="jv-head__dot" />
           <h2>{title}</h2>
           <span className="jv-head__aside">{aside}</span>
-          {ask ? (
-            <button className="jv-ask" type="button" onClick={onOpen} aria-label={`Ask about ${title}`}>
-              ask
-            </button>
-          ) : (
-            <span className="jv-code">{code}</span>
-          )}
+          <span className="jv-code">{code}</span>
         </header>
         <div className="jv-body">{children}</div>
         <i className="jv-corner" data-at="tl" />

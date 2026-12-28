@@ -163,7 +163,6 @@ export function Jarvis({ ref, look = 'arc-cyan', muted = false, mark, onRollback
           <div ref={wash} className="jv-ground jv-wash" />
           <Threads />
           <div ref={holder} className="jv-core jv-zone" style={{ left: CORE_BOX.x, top: CORE_BOX.y, width: CORE_W, height: CORE_H }}>
-            <button type="button" className="jv-touch" onClick={() => a.wake()} aria-label="Wake Jarvis" />
           </div>
           <div ref={ring} className="jv-ring" style={{ left: CORE.x, top: CORE.y }} />
           <Unfold />

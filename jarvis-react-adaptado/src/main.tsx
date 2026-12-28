@@ -1,41 +1,51 @@
-import { StrictMode, useEffect, useRef, useState } from 'react'
+import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
-import { Jarvis, type JarvisHandle } from './jarvis'
+import { Jarvis } from './jarvis'
 import { services } from './services'
 
-/** Barra de comandos por toque (mobile-first): botões grandes fora do palco escalado. */
+/** Só voz (Max, 28/12): núcleo limpo, microfone elegante embaixo, status discreto. */
 function App() {
-  const jarvis = useRef<JarvisHandle>(null)
-  const ask = (text: string) => jarvis.current?.ask(text)
   const [voice, setVoice] = useState('Voz: conferindo Jarvis PT…')
+  const [listening, setListening] = useState(false)
   useEffect(() => {
     fetch('/api/voice/status')
       .then((r) => r.json())
       .then((s) =>
         setVoice(
           s.jarvis
-            ? 'Voz: Jarvis PT (VoiceStudio)'
-            : 'Voz: navegador PT-BR — Jarvis PT offline (registrar chave + ligar GPU)',
+            ? 'Jarvis PT · VoiceStudio'
+            : 'Voz do navegador PT-BR · Jarvis PT offline',
         ),
       )
-      .catch(() => setVoice('Voz: navegador PT-BR — Jarvis PT offline'))
+      .catch(() => setVoice('Voz do navegador PT-BR · Jarvis PT offline'))
+    const onState = (e: Event) => setListening(Boolean((e as CustomEvent).detail))
+    window.addEventListener('caju:listening', onState)
+    return () => window.removeEventListener('caju:listening', onState)
   }, [])
   return (
     <>
-      <Jarvis ref={jarvis} look="violet" {...services} />
-      <nav className="caju-touchbar" aria-label="Comandos do Jarvis">
-        <button type="button" onClick={() => ask('atualizar')}>Atualizar</button>
-        <button type="button" onClick={() => ask('receita')}>Receita</button>
-        <button type="button" onClick={() => ask('gta')}>GTA</button>
-        <button type="button" onClick={() => ask('ambientes')}>Ambientes</button>
-        <button type="button" onClick={() => jarvis.current?.sleep()}>Parar</button>
-      </nav>
-      <p className="caju-voice">
-        {voice} · <a href="/api/voice/key">chave pública Jarvis</a>
-      </p>
-      <p className="caju-credit">Jarvis CEO · dados 28/12/2026 · conceito original: iayushch/jarvis-ai-react</p>
-      <p className="caju-rotate">Gire o celular para ver os painéis inteiros</p>
+      <Jarvis look="violet" {...services} />
+      <div className="caju-voicebar">
+        <p className="caju-voice">
+          {voice} · <a href="/api/voice/key">chave pública Jarvis</a>
+        </p>
+        <button
+          type="button"
+          className="caju-mic"
+          data-on={listening}
+          aria-label={listening ? 'Parar de ouvir' : 'Falar com o Jarvis'}
+          onClick={() => window.dispatchEvent(new Event('caju:listen'))}
+        >
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
+            <rect x="9" y="2.5" width="6" height="11" rx="3" />
+            <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5" />
+          </svg>
+          <span>{listening ? 'Ouvindo…' : 'Falar'}</span>
+        </button>
+        <p className="caju-hint">Diga “atualizar”, “receita”, “GTA” ou “ambientes”</p>
+        <p className="caju-credit">Jarvis CEO · dados 28/12/2026 · conceito: iayushch/jarvis-ai-react</p>
+      </div>
     </>
   )
 }

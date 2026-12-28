@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { SERVICES } from './data'
 import type { Phase } from './assistant'
 import { clockAt } from './log'
@@ -177,13 +177,6 @@ export function Dialogue({ mark }: { mark?: ReactNode }) {
           </span>
         )}
       </p>
-      <div className="jv-choices" data-on={view.choices.length > 0}>
-        {view.choices.map((c) => (
-          <button key={c.id} type="button" className="jv-choice" data-id={c.id} data-chosen={view.chosen === c.id} data-other={!!view.chosen && view.chosen !== c.id} onClick={() => a.choose(c.id)}>
-            {c.label}
-          </button>
-        ))}
-      </div>
       <div className="jv-foot">
         {mark && <div className="jv-mark">{mark}</div>}
         <Command />
@@ -213,13 +206,9 @@ function Command() {
   const [open, setOpen] = useState(false)
   const session = useRef<{ stop: () => void } | null>(null)
   useEffect(() => () => session.current?.stop(), [])
-
-  const send = (e: FormEvent) => {
-    e.preventDefault()
-    if (!text.trim()) return
-    a.hear(text.trim())
-    setText('')
-  }
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('caju:listening', { detail: open }))
+  }, [open])
   /** Open the microphone: its level drives the core, its words end up in the line, the last ones are sent. */
   const listen = async () => {
     if (session.current) return session.current.stop()
@@ -293,19 +282,15 @@ function Command() {
     setOpen(true)
     r.start()
   }
+  useEffect(() => {
+    const onListen = () => void listen()
+    window.addEventListener('caju:listen', onListen)
+    return () => window.removeEventListener('caju:listen', onListen)
+  })
   return (
-    <form className="jv-command" onSubmit={send} data-asleep={view.phase === 'standby'}>
-      <span aria-hidden>›</span>
-      <input value={text} onChange={(e) => setText(e.target.value)} placeholder={open ? 'Ouvindo…' : view.phase === 'standby' ? 'Toque no núcleo ou digite “atualizar”' : 'Receita, GTA, ambientes…'} aria-label="Perguntar ao Jarvis" />
-      {typeof window !== 'undefined' && (recogniser() || a.options.onTranscribe) && (
-        <button type="button" onClick={() => void listen()} data-on={open} aria-label={open ? 'Parar de ouvir' : 'Falar'}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-            <rect x="9" y="3" width="6" height="11" rx="3" />
-            <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" />
-          </svg>
-        </button>
-      )}
-    </form>
+    <p className="jv-command jv-command--voice" data-asleep={view.phase === 'standby'} aria-live="polite">
+      {open ? text || 'Ouvindo…' : 'Comando por voz'}
+    </p>
   )
 }
 

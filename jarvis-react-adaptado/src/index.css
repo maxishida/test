@@ -241,72 +241,49 @@ body {
   background: radial-gradient(90% 55% at 50% 0%, #2A2A31 0%, rgba(42,42,49,0) 70%), linear-gradient(180deg, #131316 0%, #0B0B0D 100%);
 }
 
-/* Caju CEO: barra de comandos por toque + crédito + aviso de girar (mobile-first) */
-.caju-touchbar {
+/* Caju CEO: só voz — microfone elegante embaixo, status discreto, nada sobreposto */
+.caju-voicebar {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 20;
   display: flex;
+  flex-direction: column;
+  align-items: center;
   gap: 8px;
-  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
-  background: linear-gradient(180deg, transparent, rgba(5, 2, 16, 0.92) 38%);
-}
-.caju-touchbar button {
-  flex: 1;
-  min-height: 52px;
-  border-radius: 14px;
-  border: 1px solid rgba(255, 45, 149, 0.55);
-  background: rgba(57, 15, 39, 0.85);
-  color: #fff;
-  font-size: 15px;
-  font-weight: 700;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-.caju-touchbar button:active {
-  background: #ff2d95;
-}
-.caju-credit {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: calc(76px + env(safe-area-inset-bottom));
-  z-index: 20;
-  text-align: center;
-  font-size: 11px;
-  color: rgba(244, 239, 255, 0.55);
+  padding: 26px 16px calc(14px + env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, transparent, rgba(5, 2, 16, 0.88) 45%);
   pointer-events: none;
+  text-align: center;
 }
 .caju-voice {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: calc(94px + env(safe-area-inset-bottom));
-  z-index: 20;
-  text-align: center;
   font-size: 11px;
-  color: rgba(244, 239, 255, 0.75);
+  letter-spacing: 0.02em;
+  color: rgba(244, 239, 255, 0.72);
+  pointer-events: auto;
 }
-.caju-voice a {
-  color: #ff7ab8;
+.caju-voice a { color: #ff7ab8; text-decoration: none; }
+.caju-mic {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 58px;
+  padding: 0 26px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 122, 184, 0.65);
+  background: rgba(57, 15, 39, 0.72);
+  backdrop-filter: blur(10px);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 10px 34px rgba(255, 45, 149, 0.28);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.15s ease, background 0.15s ease;
 }
-.caju-rotate {
-  display: none;
-}
-@media (orientation: portrait) and (max-width: 700px) {
-  .caju-rotate {
-    display: block;
-    position: fixed;
-    top: calc(10px + env(safe-area-inset-top));
-    left: 0;
-    right: 0;
-    z-index: 20;
-    text-align: center;
-    font-size: 13px;
-    font-weight: 600;
-    color: #ffd600;
-    pointer-events: none;
-  }
-}
+.caju-mic:active { transform: scale(0.97); }
+.caju-mic[data-on='true'] { background: #ff2d95; }
+.caju-hint { font-size: 12px; color: rgba(244, 239, 255, 0.62); }
+.caju-credit { font-size: 10px; color: rgba(244, 239, 255, 0.42); }

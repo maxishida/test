@@ -199,7 +199,7 @@ export class Assistant {
       this.quote('you', text)
       this.set({ phase: 'thinking', choices: [], readout: null, focus: null })
       this.to({ think: 1 }, 0.4)
-      let reply = 'Posso falar de receita, GTA, ambientes e do bloqueio do funil. Toque em Atualizar.'
+      let reply = 'Posso falar de receita, GTA, ambientes e do bloqueio do funil. Diga atualizar.'
       try {
         if (this.options.onAsk) reply = await this.options.onAsk(text)
         else await this.wait(0.7)
