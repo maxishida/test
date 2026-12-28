@@ -287,3 +287,48 @@ body {
 .caju-mic[data-on='true'] { background: #ff2d95; }
 .caju-hint { font-size: 12px; color: rgba(244, 239, 255, 0.62); }
 .caju-credit { font-size: 10px; color: rgba(244, 239, 255, 0.42); }
+
+/* 29/12: status em linha própria, microfone único centralizado, painel da chave */
+.caju-voice { max-width: min(92vw, 640px); line-height: 1.5; }
+.caju-keylink {
+  color: #ff7ab8; font: inherit; cursor: pointer; padding: 2px 2px;
+  text-decoration: underline; text-underline-offset: 3px;
+}
+.caju-mic { margin-inline: auto; }
+.caju-mic-error {
+  max-width: min(92vw, 520px); font-size: 12.5px; line-height: 1.45;
+  color: #ffd7e8; background: rgba(120, 10, 60, 0.55);
+  border: 1px solid rgba(255, 122, 184, 0.45); border-radius: 12px;
+  padding: 8px 12px; pointer-events: auto;
+}
+.caju-keysheet {
+  position: fixed; inset: 0; z-index: 40; display: grid; place-items: end center;
+  background: rgba(3, 1, 10, 0.62); backdrop-filter: blur(4px);
+  padding: 16px;
+}
+@media (min-width: 700px) { .caju-keysheet { place-items: center; } }
+.caju-keycard {
+  position: relative; width: min(94vw, 560px); max-height: 86dvh; overflow: auto;
+  background: linear-gradient(180deg, #1d0a2e, #12061f);
+  border: 1px solid rgba(255, 122, 184, 0.4); border-radius: 20px;
+  color: #f4efff; padding: 22px 20px calc(18px + env(safe-area-inset-bottom));
+  box-shadow: 0 24px 70px rgba(0,0,0,.55); text-align: left;
+  display: flex; flex-direction: column; gap: 12px; font-size: 14px; line-height: 1.55;
+}
+.caju-keycard h2 { font-size: 19px; }
+.caju-keycard label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: rgba(244,239,255,.7); }
+.caju-keycard code {
+  word-break: break-all; font-size: 11.5px; line-height: 1.5; color: #fff;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12);
+  border-radius: 10px; padding: 10px 12px; user-select: all;
+}
+.caju-copy {
+  align-self: flex-start; cursor: pointer; color: #fff; font-weight: 700; font-size: 13px;
+  background: rgba(255,45,149,.85); border-radius: 999px; padding: 9px 16px;
+}
+.caju-keyclose {
+  position: absolute; top: 10px; right: 12px; width: 36px; height: 36px;
+  border-radius: 50%; color: #fff; font-size: 22px; line-height: 1; cursor: pointer;
+  background: rgba(255,255,255,.08);
+}
+.caju-keynote { font-size: 12.5px; color: rgba(244,239,255,.68); }

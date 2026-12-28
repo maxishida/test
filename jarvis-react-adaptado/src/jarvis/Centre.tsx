@@ -190,6 +190,7 @@ interface Recogniser {
   lang: string
   interimResults: boolean
   onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null
+  onerror: ((e: { error?: string }) => void) | null
   onend: (() => void) | null
   start(): void
   stop(): void
@@ -201,7 +202,6 @@ const recogniser = (): (new () => Recogniser) | undefined => {
 
 function Command() {
   const a = useAssistant()
-  const view = useView()
   const [text, setText] = useState('')
   const [open, setOpen] = useState(false)
   const session = useRef<{ stop: () => void } | null>(null)
@@ -214,12 +214,17 @@ function Command() {
     if (session.current) return session.current.stop()
     const Recognition = recogniser()
     const { onTranscribe } = a.options
-    if (!Recognition && !onTranscribe) return
+    if (!Recognition && !onTranscribe)
+      return window.dispatchEvent(
+        new CustomEvent('caju:mic-error', { detail: 'Reconhecimento de voz não suportado neste navegador — abre no Chrome para falar.' }),
+      )
     let stream: MediaStream | null = null
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
     } catch {
-      return
+      return window.dispatchEvent(
+        new CustomEvent('caju:mic-error', { detail: 'Microfone bloqueado: permite o microfone no navegador e toca Falar de novo.' }),
+      )
     }
     const audio = new AudioContext()
     const meter = audio.createAnalyser()
@@ -274,6 +279,17 @@ function Command() {
       heard = Array.from(e.results, (x) => x[0].transcript).join(' ')
       setText(heard)
     }
+    r.onerror = (e) => {
+      if (e.error && e.error !== 'aborted')
+        window.dispatchEvent(
+          new CustomEvent('caju:mic-error', {
+            detail:
+              e.error === 'not-allowed'
+                ? 'Microfone bloqueado: permite o microfone no navegador e toca Falar de novo.'
+                : 'Não consegui ouvir — toca Falar e fala de novo, perto do microfone.',
+          }),
+        )
+    }
     r.onend = () => {
       close()
       if (heard.trim()) a.hear(heard.trim())
@@ -287,9 +303,11 @@ function Command() {
     window.addEventListener('caju:listen', onListen)
     return () => window.removeEventListener('caju:listen', onListen)
   })
+  // Sem barra residual (Max 29/12): só a transcrição ao vivo, sem fundo/campo.
+  if (!open || !text) return null
   return (
-    <p className="jv-command jv-command--voice" data-asleep={view.phase === 'standby'} aria-live="polite">
-      {open ? text || 'Ouvindo…' : 'Comando por voz'}
+    <p className="jv-heard" aria-live="polite">
+      “{text}”
     </p>
   )
 }
