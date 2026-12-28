@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070312">
+<title>Caju CEO — Sala de Controle</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#070312;--panel:#140a2e;--line:#3b2470;--txt:#f4efff;--mut:#b9a8e8;--acc:#ff2d95;--acc2:#ffd600;--ok:#2ee6a8;--warn:#ffb020}
+body{background:radial-gradient(120% 90% at 50% 0%,#1d0b45 0%,var(--bg) 60%);color:var(--txt);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100dvh;overflow-x:hidden;padding:14px 14px calc(18px + env(safe-area-inset-bottom))}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:10px;max-width:980px;margin:0 auto}
+h1{font-size:20px;letter-spacing:.04em}h1 b{color:var(--acc)}
+.date{color:var(--mut);font-size:12px;text-align:right}
+main{max-width:980px;margin:0 auto}
+.core-wrap{position:relative;height:min(52vw,340px);min-height:230px;margin:8px auto 4px}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+.readout{text-align:center;min-height:64px}
+.readout .big{font-size:clamp(26px,8vw,44px);font-weight:800;line-height:1.05}
+.readout .sub{color:var(--mut);font-size:14px;margin-top:4px;padding:0 6px}
+.caption{text-align:center;color:var(--acc2);min-height:22px;font-size:15px;margin:2px 0 10px;padding:0 8px}
+.cmds{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+button{background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:14px;padding:14px 6px;font-size:15px;font-weight:650;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+button:active,button.on{border-color:var(--acc);background:#2a1152}
+.ask{display:flex;gap:8px;margin:4px 0 14px}
+input{flex:1;min-width:0;background:#0d0620;border:1px solid var(--line);border-radius:14px;color:var(--txt);padding:14px;font-size:16px}
+.ask button{padding:14px 16px}
+.grid{display:grid;grid-template-columns:1fr;gap:10px}
+@media(min-width:700px){.grid{grid-template-columns:1fr 1fr}.cmds{grid-template-columns:repeat(6,1fr)}}
+.card{background:linear-gradient(180deg,#180c38,#100826);border:1px solid var(--line);border-radius:18px;padding:16px}
+.card.focus{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc),0 8px 30px #ff2d9533}
+.card h2{font-size:15px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin-bottom:10px}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.kpi b{display:block;font-size:clamp(20px,6vw,30px)}
+.kpi span{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+.card p{color:var(--mut);font-size:14px;line-height:1.45;margin-top:10px}
+.card p b{color:var(--txt)}
+.tag{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:12px;color:var(--acc2);margin-top:8px}
+footer{color:var(--mut);font-size:12px;text-align:center;margin-top:16px;line-height:1.5}
+</style>
+</head>
+<body>
+<header><h1>CAJU <b>CEO</b></h1><div class="date">Sala de controle<br>dados de 28/12/2026</div></header>
+<main>
+  <div class="core-wrap"><canvas id="core" aria-label="Núcleo visual da empresa"></canvas></div>
+  <div class="readout"><div class="big" id="big">Boa noite, Max</div><div class="sub" id="sub">Toque num comando ou fale comigo.</div></div>
+  <div class="caption" id="caption"></div>
+  <nav class="cmds" aria-label="Comandos">
+    <button data-cmd="atualizar">Atualizar</button>
+    <button data-cmd="seguidores">Seguidores</button>
+    <button data-cmd="novelinha">Novelinha</button>
+    <button data-cmd="mercari">Mercari</button>
+    <button data-cmd="receita">Receita</button>
+    <button data-cmd="funil">Funil</button>
+  </nav>
+  <div class="ask">
+    <input id="q" type="text" placeholder="Pergunte: receita, seguidores, mercari…" autocomplete="off">
+    <button id="mic" aria-label="Falar">🎙️</button>
+    <button id="go">Ir</button>
+  </div>
+  <section class="grid">
+    <article class="card" id="card-gta"><h2>Instagram GTA</h2>
+      <div class="kpis"><div class="kpi"><b>17</b><span>seguidores</span></div><div class="kpi"><b>94</b><span>views/sem</span></div><div class="kpi"><b>0</b><span>interações</span></div></div>
+      <p>Meta 31/12: <b>≥25 seguidores</b> e <b>≥10 interações/semana</b>. Collab hoje 19h BRT, H1 amanhã, novelinha todo dia 21h.</p>
+      <span class="tag">gargalo: conversão</span></article>
+    <article class="card" id="card-novelinha"><h2>Novelinha de Leonida</h2>
+      <div class="kpis"><div class="kpi"><b>Ep.1</b><span>30/12 21h</span></div><div class="kpi"><b>9,3</b><span>QA/CEO</span></div><div class="kpi"><b>7</b><span>dias de fila</span></div></div>
+      <p>Tom adulto de filme, arte aprovada. Ep.2–4 em pacote, voto A/B abre o próximo episódio.</p>
+      <span class="tag">comunidade primeiro</span></article>
+    <article class="card" id="card-mercari"><h2>Mercari / MIC</h2>
+      <div class="kpis"><div class="kpi"><b>+¥2.800</b><span>Wii+20</span></div><div class="kpi"><b>+¥2.550</b><span>47 PS2</span></div><div class="kpi"><b>+¥1.800</b><span>GBC 6</span></div></div>
+      <p>Margens estimadas, nada comprado. Garimpo <b>09:30 e 22:00 JST</b>, QA de links ativo, relatório domingo 03/01.</p>
+      <span class="tag">compra só com aprovação</span></article>
+    <article class="card" id="card-receita"><h2>Receita / Funil</h2>
+      <div class="kpis"><div class="kpi"><b>¥0</b><span>realizado</span></div><div class="kpi"><b>R$0</b><span>realizado</span></div><div class="kpi"><b>~R$42</b><span>afiliado/venda*</span></div></div>
+      <p>Funil pronto via DM. Travado em <b>linkar PromptHub</b> e <b>Hotlink</b>. *Comissão estimada, não é venda.</p>
+      <span class="tag">objetivo · métrica · resultado</span></article>
+  </section>
+  <footer>Painel de leitura — nenhuma compra, publicação ou ação automática.<br>Fonte: relatório CEO e SUMARIO de 28/12/2026.</footer>
+</main>
+<script>
+const TOPICS={
+ atualizar:{hue:320,big:'Fase 1: fazer dar certo',sub:'Comunidade crescendo, funil pronto, receita ainda ¥0/R$0.',say:'Boa noite, Max. Fase um: fazer dar certo. Comunidade primeiro, funil em paralelo.',card:null},
+ seguidores:{hue:280,big:'17 seguidores',sub:'94 views na semana, 0 interações. Meta 31/12: 25 seguidores e 10 interações.',say:'Dezessete seguidores, noventa e quatro views na semana, zero interações. O gargalo é conversão.',card:'card-gta'},
+ novelinha:{hue:20,big:'Ep.1 · 30/12 21h',sub:'QA 9,3, tom adulto de filme. Novelinha todo dia às 21h BRT.',say:'Episódio um aprovado, nota nove vírgula três. Estreia dia trinta às vinte e uma horas.',card:'card-novelinha'},
+ mercari:{hue:160,big:'Margem na fila',sub:'Wii mais dois mil e oitocentos ienes estimados. Nada comprado sem sua aprovação.',say:'Mercari: melhor margem estimada, Wii mais vinte jogos, dois mil e oitocentos ienes. Nada comprado.',card:'card-mercari'},
+ receita:{hue:45,big:'¥0 · R$0',sub:'Realizado até 28/12. Afiliado estimado ~R$42,45/venda com Hotlink.',say:'Receita realizada: zero ienes, zero reais. Sem maquiagem. O funil está pronto esperando o Hotlink.',card:'card-receita'},
+ funil:{hue:200,big:'Funil pronto',sub:'PromptHub → página ponte → DM hoje, WhatsApp quando o número chegar → Hotlink.',say:'Funil pronto. Falta linkar o PromptHub e o seu Hotlink para vender.',card:'card-receita'},
+ parar:{hue:260,big:'Em espera',sub:'Toque num comando quando quiser.',say:'Em espera, Max.',card:null}
+};
+let hue=320,targetHue=320,energy=.35;
+const cv=document.getElementById('core'),ctx=cv.getContext('2d');
+function size(){const r=cv.parentElement.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);cv.width=r.width*d;cv.height=r.height*d}
+addEventListener('resize',size);size();
+let t=0;
+(function draw(){t+=.016;hue+=(targetHue-hue)*.04;energy+=(.35-energy)*.01;
+ const w=cv.width,h=cv.height,cx=w/2,cy=h/2,R=Math.min(w,h)*.30;
+ ctx.clearRect(0,0,w,h);
+ for(let ring=0;ring<4;ring++){ctx.beginPath();
+  for(let i=0;i<=90;i++){const a=i/90*Math.PI*2;
+   const rr=R*(0.55+ring*0.22)*(1+energy*.35*Math.sin(a*3+t*2+ring*1.7)+.06*Math.sin(a*7-t*3));
+   const x=cx+Math.cos(a)*rr,y=cy+Math.sin(a)*rr*.82;
+   i?ctx.lineTo(x,y):ctx.moveTo(x,y)}
+  ctx.strokeStyle=`hsla(${hue+ring*18},95%,${62-ring*7}%,${.85-ring*.16})`;
+  ctx.lineWidth=Math.max(1.4,(4-ring)*devicePixelRatio);ctx.shadowColor=`hsl(${hue},95%,60%)`;ctx.shadowBlur=18;ctx.stroke()}
+ const g=ctx.createRadialGradient(cx,cy,0,cx,cy,R*.55);
+ g.addColorStop(0,'rgba(255,255,255,.95)');g.addColorStop(.35,`hsla(${hue},95%,70%,.8)`);g.addColorStop(1,'transparent');
+ ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,R*.55,0,7);ctx.fill();
+ requestAnimationFrame(draw)})();
+function speak(text){try{const u=new SpeechSynthesisUtterance(text);u.lang='pt-BR';u.rate=1.02;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
+function run(cmd){const d=TOPICS[cmd]||TOPICS.atualizar;targetHue=d.hue;energy=1;
+ document.getElementById('big').textContent=d.big;
+ document.getElementById('sub').textContent=d.sub;
+ document.getElementById('caption').textContent=d.say;
+ document.querySelectorAll('.card').forEach(c=>c.classList.toggle('focus',c.id===d.card));
+ document.querySelectorAll('[data-cmd]').forEach(b=>b.classList.toggle('on',b.dataset.cmd===cmd));
+ if(d.card)document.getElementById(d.card).scrollIntoView({behavior:'smooth',block:'nearest'});
+ speak(d.say)}
+document.querySelectorAll('[data-cmd]').forEach(b=>b.addEventListener('click',()=>run(b.dataset.cmd)));
+function hear(text){const s=text.toLowerCase();
+ if(/parar|espera|stand/.test(s))return run('parar');
+ if(/receita|dinheiro|grana|vendeu/.test(s))return run('receita');
+ if(/seguidor|instagram|gta|views/.test(s))return run('seguidores');
+ if(/novelinha|episódio|episodio/.test(s))return run('novelinha');
+ if(/mercari|placa|margem|comprar/.test(s))return run('mercari');
+ if(/funil|hotlink|whatsapp|venda/.test(s))return run('funil');
+ run('atualizar')}
+const q=document.getElementById('q');
+document.getElementById('go').addEventListener('click',()=>hear(q.value));
+q.addEventListener('keydown',e=>{if(e.key==='Enter')hear(q.value)});
+const mic=document.getElementById('mic'),SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(SR){const rec=new SR();rec.lang='pt-BR';rec.interimResults=false;
+ rec.onresult=e=>{const txt=e.results[0][0].transcript;q.value=txt;hear(txt)};
+ rec.onerror=()=>{document.getElementById('caption').textContent='Microfone não liberado — use os botões ou digite.'};
+ mic.addEventListener('click',()=>{try{rec.start();document.getElementById('caption').textContent='Ouvindo… fale um comando.'}catch(e){}})}
+else{mic.addEventListener('click',()=>{document.getElementById('caption').textContent='Voz não suportada neste navegador — use os botões ou digite.'})}
+</script>
+</body>
+</html>
