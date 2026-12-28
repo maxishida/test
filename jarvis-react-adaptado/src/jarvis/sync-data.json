@@ -1,6 +1,6 @@
 {
   "coletadoEm": "2026-12-29",
-  "fonte": "SUMARIO.md + reunião CEO 28/12 + logs 28/12 (sincronização Caju/Jarvis web, Max 29/12)",
+  "fonte": "reunião CEO 29/12/2026 (dados de 28/12: rotina GTA 28/12 23:33 JST, garimpos Mercari 28/12 manhã/noite, logs 28/12)",
   "receita": {
     "iene": 0,
     "reais": 0,
@@ -8,7 +8,7 @@
   },
   "gta": {
     "seguidores": 17,
-    "viewsSemana": 94,
+    "viewsSemana": 96,
     "interacoes": 0,
     "metaSeguidores": 25,
     "novelinhaQa": "9,3",
@@ -18,7 +18,7 @@
     {
       "id": "gta",
       "name": "GTA",
-      "note": "17 seg · 94 views/sem",
+      "note": "17 seg · 96 views/sem",
       "ms": 17
     },
     {
@@ -82,9 +82,15 @@
   "eventos": [
     [
       "gta",
-      "grade 12h/18h/19h/21h BRT agendada",
+      "grade 29/12 12h/18h/21h BRT agendada",
       "ok",
       "good"
+    ],
+    [
+      "gta",
+      "checkpoint 29/12: 17 seg, meta 25",
+      "hoje",
+      "warn"
     ],
     [
       "novelinha",
@@ -94,26 +100,26 @@
     ],
     [
       "gta",
-      "H1 A/B visível pronto QA 9,1",
+      "H1 A/B Jato Shamal QA 9,1 hoje 21h BRT",
       "29/12",
       "good"
     ],
     [
       "mercari",
-      "garimpo noite: skeleton + 429",
-      "0 novos",
+      "28/12 manhã+noite: skeleton/429, 0 novos",
+      "0/0",
       "warn"
     ],
     [
       "mercari",
-      "QA de links ativo skill + crons",
-      "ok",
-      "good"
+      "Wii+20 reverificado ¥9.800",
+      "margem +¥2.800",
+      "plain"
     ],
     [
       "ceo",
-      "relatório 08:00 JST entregue",
-      "¥0/R$0",
+      "relatório 29/12: ¥0/R$0, horas não logadas",
+      "08:00 JST",
       "plain"
     ],
     [
@@ -130,15 +136,9 @@
     ],
     [
       "dashboard",
-      "Jarvis CEO mobile live na Render",
+      "Jarvis sincronizado pelo CEO",
       "live",
       "good"
-    ],
-    [
-      "roadmap",
-      "fase 1: fazer dar certo",
-      "ativo",
-      "plain"
     ]
   ],
   "passos": [
