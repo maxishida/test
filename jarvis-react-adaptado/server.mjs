@@ -1,16 +1,28 @@
 // Servidor do dashboard Jarvis CEO (adaptado de iayushch/jarvis-ai-react).
 // Serve o build estático (dist/) atrás de gate server-side: usuário DASHBOARD_USER (padrão "max")
 // + senha DASHBOARD_PASSWORD definida só no Environment da Render. Sem a variável, responde 503
-// e não mostra dado nenhum. Nenhuma rota de LLM/TTS/STT, nenhuma chave neste processo.
+// e não mostra dado nenhum.
+//
+// Voz Jarvis PT (VoiceStudio): endpoint gated /api/voice usa um par Ed25519 DEDICADO deste
+// dashboard. A privada nunca vai para repo/chat/log: ou vem da variável secreta
+// JARVIS_DASHBOARD_PRIVATE_KEY (PKCS8 PEM ou base64 DER, definida pelo Max na Render), ou é
+// gerada só em memória neste processo (muda a cada restart — registrar a pública de novo).
+// Só a chave PÚBLICA é exposta, atrás do gate, em /api/voice/key, para o Max registrar no
+// VoiceStudio. Perfil exigido exato: "Jarvis PT - teste 5s" / da278cfe. Sem GPU, sem perfil ou
+// sem registro, responde 503 e o PWA usa a voz do navegador PT-BR nomeada na tela — nunca
+// outra voz do VoiceStudio.
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
-import { timingSafeEqual } from 'node:crypto'
+import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, timingSafeEqual } from 'node:crypto'
 
 const PORT = Number(process.env.PORT ?? 8787)
 const USER = process.env.DASHBOARD_USER ?? 'max'
 const PASS = process.env.DASHBOARD_PASSWORD ?? ''
 const ROOT = new URL('./dist/', import.meta.url).pathname
+const STUDIO = 'https://caju-voice-studio-86029.onrender.com'
+const VOICE_NAME = 'Jarvis PT - teste 5s'
+const VOICE_ID = 'da278cfe'
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -29,6 +41,178 @@ const eq = (a, b) => {
   return x.length === y.length && timingSafeEqual(x, y)
 }
 
+// ── chave dedicada do dashboard (nunca logar a privada) ─────────────────────
+function loadKeyPair() {
+  const raw = process.env.JARVIS_DASHBOARD_PRIVATE_KEY ?? ''
+  if (raw.trim()) {
+    try {
+      const pem = raw.includes('BEGIN') ? raw.replace(/\\n/g, '\n') : null
+      const privateKey = pem
+        ? createPrivateKey(pem)
+        : createPrivateKey({ key: Buffer.from(raw.trim(), 'base64'), format: 'der', type: 'pkcs8' })
+      return { privateKey, publicKey: createPublicKey(privateKey), persistent: true }
+    } catch {
+      console.error('JARVIS_DASHBOARD_PRIVATE_KEY inválida; gerando chave efêmera em memória')
+    }
+  }
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519')
+  return { privateKey, publicKey, persistent: false }
+}
+const keyPair = loadKeyPair()
+const spkiDer = keyPair.publicKey.export({ format: 'der', type: 'spki' })
+const PUBLIC_HEX = spkiDer.subarray(spkiDer.length - 32).toString('hex')
+const PUBLIC_SPKI_B64 = spkiDer.toString('base64')
+
+// ── VoiceStudio: login Ed25519 + list_voices + stream/tts ───────────────────
+let studioSession = null // { cookie, expiresAt }
+let statusCache = null // { at, body }
+
+async function studioFetch(path, { method = 'GET', headers = {}, body, timeoutMs = 20000 } = {}) {
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+  try {
+    return await fetch(STUDIO + path, { method, headers, body, redirect: 'manual', signal: ctrl.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function studioLogin() {
+  if (studioSession && studioSession.expiresAt > Date.now()) return studioSession.cookie
+  const ch = await studioFetch('/_studio/challenge')
+  if (!ch.ok) throw new Error(`challenge ${ch.status}`)
+  const { challenge } = await ch.json()
+  if (typeof challenge !== 'string' || !challenge) throw new Error('challenge inválido')
+  const signature = sign(null, Buffer.from(challenge, 'utf8'), keyPair.privateKey).toString('hex')
+  const res = await studioFetch('/_studio/agent', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ challenge, signature }),
+  })
+  if (!res.ok) throw new Error(`login ${res.status}`)
+  const setCookie = res.headers.get('set-cookie') ?? ''
+  const m = setCookie.match(/__Host-studio=[^;]+/)
+  if (!m) throw new Error('cookie ausente')
+  studioSession = { cookie: m[0], expiresAt: Date.now() + 5.5 * 60 * 60 * 1000 }
+  return studioSession.cookie
+}
+
+function parseMcpBody(text) {
+  const trimmed = text.trim()
+  if (trimmed.startsWith('{')) return JSON.parse(trimmed)
+  let last = null
+  for (const line of trimmed.split('\n')) {
+    if (line.startsWith('data:')) {
+      try { last = JSON.parse(line.slice(5).trim()) } catch { /* ignora linha parcial */ }
+    }
+  }
+  if (!last) throw new Error('resposta MCP inválida')
+  return last
+}
+
+async function mcpCall(cookie, method, params, sessionId) {
+  const res = await studioFetch('/mcp/', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      'X-OmniVoice-Client-Id': 'caju-jarvis-pwa',
+      Cookie: cookie,
+      ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+  })
+  if (!res.ok) throw new Error(`mcp ${method} ${res.status}`)
+  return { json: parseMcpBody(await res.text()), sessionId: res.headers.get('mcp-session-id') ?? sessionId }
+}
+
+function findProfiles(node, out = []) {
+  if (Array.isArray(node)) node.forEach((n) => findProfiles(n, out))
+  else if (node && typeof node === 'object') {
+    const name = node.name ?? node.voice_name ?? node.display_name
+    const id = node.profile_id ?? node.id ?? node.voice_id
+    if (typeof name === 'string' && typeof id === 'string') out.push({ name, id })
+    Object.values(node).forEach((v) => findProfiles(v, out))
+  } else if (typeof node === 'string' && (node.startsWith('{') || node.startsWith('['))) {
+    try { findProfiles(JSON.parse(node), out) } catch { /* texto comum */ }
+  }
+  return out
+}
+
+async function assertJarvisProfile(cookie) {
+  const init = await mcpCall(cookie, 'initialize', {
+    protocolVersion: '2025-03-26',
+    capabilities: {},
+    clientInfo: { name: 'caju-jarvis-pwa', version: '1.0.0' },
+  })
+  await mcpCall(cookie, 'notifications/initialized', {}, init.sessionId).catch(() => {})
+  const res = await mcpCall(cookie, 'tools/call', { name: 'list_voices', arguments: {} }, init.sessionId)
+  const profiles = findProfiles(res.json)
+  const exact = profiles.filter((p) => p.name === VOICE_NAME && p.id === VOICE_ID)
+  if (exact.length !== 1) throw new Error('perfil Jarvis PT exato ausente ou duplicado')
+}
+
+function wavFromPcm(pcm, sampleRate) {
+  const header = Buffer.alloc(44)
+  header.write('RIFF', 0); header.writeUInt32LE(36 + pcm.length, 4); header.write('WAVE', 8)
+  header.write('fmt ', 12); header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20)
+  header.writeUInt16LE(1, 22); header.writeUInt32LE(sampleRate, 24)
+  header.writeUInt32LE(sampleRate * 2, 28); header.writeUInt16LE(2, 32); header.writeUInt16LE(16, 34)
+  header.write('data', 36); header.writeUInt32LE(pcm.length, 40)
+  return Buffer.concat([header, pcm])
+}
+
+async function jarvisSpeak(text) {
+  const cookie = await studioLogin()
+  await assertJarvisProfile(cookie)
+  const res = await studioFetch('/stream/tts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson', Cookie: cookie },
+    body: JSON.stringify({ text, voice: VOICE_ID, language: 'pt' }),
+    timeoutMs: 120000,
+  })
+  if (!res.ok) throw new Error(`stream ${res.status}`)
+  const body = await res.text()
+  let sampleRate = 24000
+  const chunks = []
+  let done = false
+  for (const line of body.split('\n')) {
+    if (!line.trim()) continue
+    const ev = JSON.parse(line)
+    if (ev.type === 'start') sampleRate = Number(ev.sample_rate ?? ev.sampleRate ?? ev.rate_hz ?? sampleRate)
+    else if (ev.type === 'audio' && typeof ev.pcm === 'string') chunks.push(Buffer.from(ev.pcm, 'base64'))
+    else if (ev.type === 'done') done = true
+    else if (ev.type === 'error') throw new Error('stream error')
+  }
+  const pcm = Buffer.concat(chunks)
+  if (!done || pcm.length === 0 || pcm.length % 2 !== 0) throw new Error('áudio incompleto')
+  return wavFromPcm(pcm, sampleRate)
+}
+
+async function voiceStatus() {
+  if (statusCache && Date.now() - statusCache.at < 60000) return statusCache.body
+  let body
+  try {
+    const cookie = await studioLogin()
+    await assertJarvisProfile(cookie)
+    body = { jarvis: true, voice: VOICE_NAME, fallback: null }
+  } catch (e) {
+    body = {
+      jarvis: false,
+      voice: 'navegador PT-BR',
+      fallback: 'Jarvis PT offline: registrar a chave pública do dashboard no VoiceStudio e ligar a GPU Kaggle',
+      detail: String(e?.message ?? e).slice(0, 120),
+    }
+  }
+  statusCache = { at: Date.now(), body }
+  return body
+}
+
+const json = (res, code, obj) =>
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify(obj))
+
+let lastVoiceAt = 0
+
 createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost')
   if (url.pathname === '/healthz') return res.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok')
@@ -44,6 +228,51 @@ createServer(async (req, res) => {
     : []
   if (!user || !eq(user, USER) || !eq(pass ?? '', PASS))
     return res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Caju CEO", charset="UTF-8"' }).end('Acesso restrito')
+
+  // ── voz Jarvis PT, tudo atrás do gate ─────────────────────────────────────
+  if (url.pathname === '/api/voice/key' && req.method === 'GET') {
+    const info = {
+      publicKeyHex: PUBLIC_HEX,
+      publicKeySpkiBase64: PUBLIC_SPKI_B64,
+      persistent: keyPair.persistent,
+      profile: `${VOICE_NAME} / ${VOICE_ID}`,
+      passo: 'Registrar esta chave pública no VoiceStudio (agente do dashboard) e ligar a GPU Kaggle. Sem JARVIS_DASHBOARD_PRIVATE_KEY na Render, a chave muda a cada restart e precisa registrar de novo.',
+    }
+    if ((req.headers.accept ?? '').includes('text/html'))
+      return res
+        .writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
+        .end(
+          `<meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#070312;color:#f4efff;font-family:system-ui;padding:24px;word-break:break-all"><h1>Chave pública do Jarvis (dashboard)</h1><p>Registra esta chave no VoiceStudio e liga a GPU Kaggle. Perfil exigido: <b>${info.profile}</b>.</p><p><b>Hex:</b><br>${PUBLIC_HEX}</p><p><b>SPKI base64:</b><br>${PUBLIC_SPKI_B64}</p><p>${info.passo}</p></body>`,
+        )
+    return json(res, 200, info)
+  }
+  if (url.pathname === '/api/voice/status' && req.method === 'GET') return json(res, 200, await voiceStatus())
+  if (url.pathname === '/api/voice' && req.method === 'POST') {
+    if (Date.now() - lastVoiceAt < 3000) return json(res, 429, { fallback: true, error: 'espera 3s entre falas' })
+    lastVoiceAt = Date.now()
+    let raw = ''
+    for await (const chunk of req) {
+      raw += chunk
+      if (raw.length > 4096) return json(res, 413, { fallback: true, error: 'texto grande demais' })
+    }
+    let text = ''
+    try { text = String(JSON.parse(raw).text ?? '').trim() } catch { /* cai no 400 abaixo */ }
+    if (!text || text.length > 500) return json(res, 400, { fallback: true, error: 'texto inválido (1-500 caracteres)' })
+    try {
+      const wav = await jarvisSpeak(text)
+      return res.writeHead(200, { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' }).end(wav)
+    } catch (e) {
+      studioSession = null
+      statusCache = null
+      return json(res, 503, {
+        fallback: true,
+        voice: 'navegador PT-BR',
+        error: 'Jarvis PT indisponível: registrar chave pública no VoiceStudio e ligar GPU Kaggle',
+        detail: String(e?.message ?? e).slice(0, 120),
+      })
+    }
+  }
+
   const rel = url.pathname === '/' ? 'index.html' : normalize(url.pathname).replace(/^\/+/, '')
   if (rel.startsWith('..')) return res.writeHead(404).end()
   try {

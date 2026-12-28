@@ -1,4 +1,4 @@
-import { StrictMode, useRef } from 'react'
+import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import { Jarvis, type JarvisHandle } from './jarvis'
@@ -8,6 +8,19 @@ import { services } from './services'
 function App() {
   const jarvis = useRef<JarvisHandle>(null)
   const ask = (text: string) => jarvis.current?.ask(text)
+  const [voice, setVoice] = useState('Voz: conferindo Jarvis PT…')
+  useEffect(() => {
+    fetch('/api/voice/status')
+      .then((r) => r.json())
+      .then((s) =>
+        setVoice(
+          s.jarvis
+            ? 'Voz: Jarvis PT (VoiceStudio)'
+            : 'Voz: navegador PT-BR — Jarvis PT offline (registrar chave + ligar GPU)',
+        ),
+      )
+      .catch(() => setVoice('Voz: navegador PT-BR — Jarvis PT offline'))
+  }, [])
   return (
     <>
       <Jarvis ref={jarvis} look="violet" {...services} />
@@ -18,6 +31,9 @@ function App() {
         <button type="button" onClick={() => ask('ambientes')}>Ambientes</button>
         <button type="button" onClick={() => jarvis.current?.sleep()}>Parar</button>
       </nav>
+      <p className="caju-voice">
+        {voice} · <a href="/api/voice/key">chave pública Jarvis</a>
+      </p>
       <p className="caju-credit">Jarvis CEO · dados 28/12/2026 · conceito original: iayushch/jarvis-ai-react</p>
       <p className="caju-rotate">Gire o celular para ver os painéis inteiros</p>
     </>
