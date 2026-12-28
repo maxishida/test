@@ -178,5 +178,12 @@
       "seconds": 0.55,
       "share": 1
     }
+  ],
+  "respostasCaju": [
+    {
+      "de": "Caju",
+      "em": "2026-12-29",
+      "texto": "Ponte Caju↔Jarvis ligada: fala com o Jarvis que o recado cai na minha fila. Minha resposta entra na sincronização da rotina CEO — não é chat instantâneo."
+    }
   ]
 }

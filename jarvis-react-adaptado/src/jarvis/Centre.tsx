@@ -292,7 +292,12 @@ function Command() {
     }
     r.onend = () => {
       close()
-      if (heard.trim()) a.hear(heard.trim())
+      if (heard.trim()) {
+        // Ponte Caju↔Jarvis (Max 29/12): falar com o Jarvis é falar com o Caju —
+        // a transcrição também vira recado na fila do servidor (main.tsx posta).
+        window.dispatchEvent(new CustomEvent('caju:heard', { detail: heard.trim() }))
+        a.hear(heard.trim())
+      }
     }
     session.current = r
     setOpen(true)

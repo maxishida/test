@@ -3,6 +3,11 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import { Jarvis } from './jarvis'
 import { services } from './services'
+import { SYNC } from './jarvis/data'
+
+interface Recado { id: string; em: string; via?: string; texto: string; status?: string }
+interface Resposta { id?: string; em: string; de?: string; texto: string }
+const SYNC_RESPOSTAS = ((SYNC as unknown as { respostasCaju?: Resposta[] }).respostasCaju ?? []) as Resposta[]
 
 interface VoiceKey {
   publicKeyHex: string
@@ -25,6 +30,11 @@ function App() {
   const [key, setKey] = useState<VoiceKey | null>(null)
   const [keyError, setKeyError] = useState('')
   const [copied, setCopied] = useState('')
+  const [recadosOpen, setRecadosOpen] = useState(false)
+  const [recados, setRecados] = useState<Recado[]>([])
+  const [respostas, setRespostas] = useState<Resposta[]>(SYNC_RESPOSTAS)
+  const [sentNote, setSentNote] = useState('')
+  const [draft, setDraft] = useState('')
 
   useEffect(() => {
     fetch('/api/voice/status')
@@ -43,14 +53,43 @@ function App() {
       if ((e as CustomEvent).detail) setMicError('')
     }
     const onMicError = (e: Event) => setMicError(String((e as CustomEvent).detail ?? ''))
+    const onHeard = (e: Event) => void sendRecado(String((e as CustomEvent).detail ?? ''), 'voz')
     window.addEventListener('caju:listening', onState)
     window.addEventListener('caju:mic-error', onMicError)
+    window.addEventListener('caju:heard', onHeard)
     return () => {
       window.removeEventListener('caju:listening', onState)
       window.removeEventListener('caju:mic-error', onMicError)
+      window.removeEventListener('caju:heard', onHeard)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const loadRecados = async () => {
+    try {
+      const r = await fetch('/api/caju/messages')
+      if (!r.ok) return
+      const d = (await r.json()) as { messages: Recado[]; responses: Resposta[] }
+      setRecados(d.messages)
+      setRespostas([...SYNC_RESPOSTAS, ...d.responses])
+    } catch { /* fila indisponível: mantém o que já está na tela */ }
+  }
+  const sendRecado = async (text: string, via: 'voz' | 'texto') => {
+    const texto = text.trim()
+    if (!texto) return
+    try {
+      const r = await fetch('/api/caju/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: texto, via }),
+      })
+      if (!r.ok) throw new Error(String(r.status))
+      setSentNote('Recado enviado pro Caju ✓ A resposta entra na sincronização — não é chat instantâneo.')
+      void loadRecados()
+    } catch {
+      setSentNote('Não consegui enviar o recado pro Caju agora. Tenta de novo.')
+    }
+  }
   const openKey = async () => {
     setKeyOpen(true)
     setKeyError('')
@@ -86,6 +125,17 @@ function App() {
               </button>
             </>
           )}
+          {' · '}
+          <button
+            type="button"
+            className="caju-keylink"
+            onClick={() => {
+              setRecadosOpen(true)
+              void loadRecados()
+            }}
+          >
+            recados pro Caju
+          </button>
         </p>
         {micError && (
           <p className="caju-mic-error" role="alert">
@@ -105,9 +155,73 @@ function App() {
           </svg>
           <span>{listening ? 'Ouvindo…' : 'Falar'}</span>
         </button>
-        <p className="caju-hint">Diga “atualizar”, “receita”, “GTA” ou “ambientes”</p>
+        {sentNote && (
+          <p className="caju-sent" role="status">
+            {sentNote}
+          </p>
+        )}
+        <p className="caju-hint">Fala com o Jarvis que é falar com o Caju — diga “atualizar”, “receita”, “GTA” ou “ambientes”</p>
         <p className="caju-credit">Jarvis CEO · dados 28/12/2026 · conceito: iayushch/jarvis-ai-react</p>
       </div>
+
+      {recadosOpen && (
+        <div className="caju-keysheet" role="dialog" aria-modal="true" aria-label="Recados pro Caju">
+          <div className="caju-keycard">
+            <button type="button" className="caju-keyclose" aria-label="Fechar" onClick={() => setRecadosOpen(false)}>
+              ×
+            </button>
+            <h2>Recados pro Caju</h2>
+            <p>
+              Falar com o Jarvis é falar com o Caju: o que tu fala (ou escreve aqui) cai na fila dele. A
+              resposta entra na <b>sincronização da rotina CEO</b> — não é chat instantâneo nem API de
+              terceiro.
+            </p>
+            <div className="caju-thread">
+              {respostas.map((r, i) => (
+                <p key={r.id ?? `sync-${i}`} className="caju-msg caju-msg--caju">
+                  <b>Caju</b> <span>{r.em.slice(0, 10)}</span>
+                  <br />
+                  {r.texto}
+                </p>
+              ))}
+              {recados.length === 0 && <p className="caju-keynote">Nenhum recado na fila ainda. Toca Falar e fala comigo.</p>}
+              {recados.map((m) => (
+                <p key={m.id} className="caju-msg caju-msg--max">
+                  <b>Max</b> <span>{m.em.slice(0, 16).replace('T', ' ')} · {m.via} · {m.status}</span>
+                  <br />
+                  {m.texto}
+                </p>
+              ))}
+            </div>
+            <div className="caju-draft">
+              <input
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder="Escrever recado pro Caju…"
+                maxLength={500}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && draft.trim()) {
+                    void sendRecado(draft, 'texto')
+                    setDraft('')
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="caju-copy"
+                onClick={() => {
+                  if (!draft.trim()) return
+                  void sendRecado(draft, 'texto')
+                  setDraft('')
+                }}
+              >
+                Enviar
+              </button>
+            </div>
+            {sentNote && <p className="caju-sent" role="status">{sentNote}</p>}
+          </div>
+        </div>
+      )}
 
       {keyOpen && (
         <div className="caju-keysheet" role="dialog" aria-modal="true" aria-label="Chave pública do Jarvis">

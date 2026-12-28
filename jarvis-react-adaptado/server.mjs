@@ -14,7 +14,7 @@
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
-import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, timingSafeEqual } from 'node:crypto'
+import { createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign, timingSafeEqual } from 'node:crypto'
 
 const PORT = Number(process.env.PORT ?? 8787)
 const USER = process.env.DASHBOARD_USER ?? 'max'
@@ -213,6 +213,23 @@ const json = (res, code, obj) =>
 
 let lastVoiceAt = 0
 
+// ── ponte Caju↔Jarvis (Max 29/12): falar com o Jarvis é falar com o Caju ────
+// Fila de recados gated: POST comando de voz transcrito/texto, GET lista fila
+// + respostas. Resposta do Caju entra na sincronização (rotina CEO lê a fila,
+// responde e publica em sync-data.json) — NÃO é chat instantâneo nem API de
+// terceiro, sem chave externa. Fila em memória do serviço: restart limpa o que
+// ainda não foi sincronizado. Leitura/resposta pela rotina CEO: header
+// x-caju-token igual à variável CAJU_BRIDGE_TOKEN (definida pelo Max na
+// Render + cofre seguro do Caju; nunca repo/chat/log). Sem a variável, só o
+// gate do dashboard acessa a fila.
+const cajuQueue = []
+const cajuResponses = []
+const bridgeTokenOk = (req) => {
+  const want = process.env.CAJU_BRIDGE_TOKEN ?? ''
+  const got = String(req.headers['x-caju-token'] ?? '')
+  return want.length >= 16 && got.length === want.length && timingSafeEqual(Buffer.from(got), Buffer.from(want))
+}
+
 createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost')
   if (url.pathname === '/healthz') return res.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok')
@@ -222,11 +239,12 @@ createServer(async (req, res) => {
       .end(
         '<meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#070312;color:#f4efff;font-family:system-ui;padding:24px"><h1>Caju CEO</h1><p>Defina a variável <b>DASHBOARD_PASSWORD</b> no painel da Render (Environment) e faça redeploy para liberar o acesso.</p></body>',
       )
+  const isBridge = url.pathname.startsWith('/api/caju/')
   const auth = req.headers.authorization ?? ''
   const [user, pass] = auth.startsWith('Basic ')
     ? Buffer.from(auth.slice(6), 'base64').toString().split(/:(.*)/s).filter((_, i) => i < 2)
     : []
-  if (!user || !eq(user, USER) || !eq(pass ?? '', PASS))
+  if (!(isBridge && bridgeTokenOk(req)) && (!user || !eq(user, USER) || !eq(pass ?? '', PASS)))
     return res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Caju CEO", charset="UTF-8"' }).end('Acesso restrito')
 
   // ── voz Jarvis PT, tudo atrás do gate ─────────────────────────────────────
@@ -271,6 +289,40 @@ createServer(async (req, res) => {
         detail: String(e?.message ?? e).slice(0, 120),
       })
     }
+  }
+
+  if (url.pathname === '/api/caju/messages' && req.method === 'GET')
+    return json(res, 200, { messages: cajuQueue, responses: cajuResponses, nota: 'Resposta do Caju entra na sincronização (rotina CEO), não é chat instantâneo.' })
+  if (url.pathname === '/api/caju/messages' && req.method === 'POST') {
+    let raw = ''
+    for await (const chunk of req) {
+      raw += chunk
+      if (raw.length > 4096) return json(res, 413, { error: 'recado grande demais' })
+    }
+    let body = {}
+    try { body = JSON.parse(raw) } catch { /* cai no 400 */ }
+    const text = String(body.text ?? '').trim()
+    if (!text || text.length > 500) return json(res, 400, { error: 'recado inválido (1-500 caracteres)' })
+    const msg = { id: randomUUID(), em: new Date().toISOString(), via: body.via === 'texto' ? 'texto' : 'voz', texto: text, status: 'na-fila' }
+    cajuQueue.push(msg)
+    if (cajuQueue.length > 100) cajuQueue.splice(0, cajuQueue.length - 100)
+    return json(res, 201, { ok: true, message: msg, nota: 'Recado enviado pro Caju. A resposta entra na sincronização, não é chat instantâneo.' })
+  }
+  if (url.pathname === '/api/caju/responses' && req.method === 'POST') {
+    if (!bridgeTokenOk(req)) return json(res, 403, { error: 'resposta só pela rotina do Caju com token da ponte' })
+    let raw = ''
+    for await (const chunk of req) {
+      raw += chunk
+      if (raw.length > 4096) return json(res, 413, { error: 'resposta grande demais' })
+    }
+    let body = {}
+    try { body = JSON.parse(raw) } catch { /* cai no 400 */ }
+    const text = String(body.text ?? '').trim()
+    if (!text || text.length > 1000) return json(res, 400, { error: 'resposta inválida (1-1000 caracteres)' })
+    const resp = { id: randomUUID(), em: new Date().toISOString(), de: 'Caju', texto: text, respondeA: body.respondeA ?? null }
+    cajuResponses.push(resp)
+    for (const m of cajuQueue) if (!body.respondeA || m.id === body.respondeA) m.status = 'respondido'
+    return json(res, 201, { ok: true, response: resp })
   }
 
   const rel = url.pathname === '/' ? 'index.html' : normalize(url.pathname).replace(/^\/+/, '')
