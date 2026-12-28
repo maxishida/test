@@ -1,0 +1,35 @@
+import { StrictMode, useRef } from 'react'
+import { createRoot } from 'react-dom/client'
+import './index.css'
+import { Jarvis, type JarvisHandle } from './jarvis'
+import { services } from './services'
+
+/** Barra de comandos por toque (mobile-first): botões grandes fora do palco escalado. */
+function App() {
+  const jarvis = useRef<JarvisHandle>(null)
+  const ask = (text: string) => jarvis.current?.ask(text)
+  return (
+    <>
+      <Jarvis ref={jarvis} look="violet" {...services} />
+      <nav className="caju-touchbar" aria-label="Comandos do Jarvis">
+        <button type="button" onClick={() => ask('atualizar')}>Atualizar</button>
+        <button type="button" onClick={() => ask('receita')}>Receita</button>
+        <button type="button" onClick={() => ask('gta')}>GTA</button>
+        <button type="button" onClick={() => ask('ambientes')}>Ambientes</button>
+        <button type="button" onClick={() => jarvis.current?.sleep()}>Parar</button>
+      </nav>
+      <p className="caju-credit">Jarvis CEO · dados 28/12/2026 · conceito original: iayushch/jarvis-ai-react</p>
+      <p className="caju-rotate">Gire o celular para ver os painéis inteiros</p>
+    </>
+  )
+}
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => void navigator.serviceWorker.register('/sw.js').catch(() => {}))
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+)
