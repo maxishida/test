@@ -1,0 +1,182 @@
+{
+  "coletadoEm": "2026-12-29",
+  "fonte": "SUMARIO.md + reunião CEO 28/12 + logs 28/12 (sincronização Caju/Jarvis web, Max 29/12)",
+  "receita": {
+    "iene": 0,
+    "reais": 0,
+    "mercariMargemMaxIene": 2800
+  },
+  "gta": {
+    "seguidores": 17,
+    "viewsSemana": 94,
+    "interacoes": 0,
+    "metaSeguidores": 25,
+    "novelinhaQa": "9,3",
+    "novelinhaData": "30/12"
+  },
+  "ambientes": [
+    {
+      "id": "gta",
+      "name": "GTA",
+      "note": "17 seg · 94 views/sem",
+      "ms": 17
+    },
+    {
+      "id": "novelinha",
+      "name": "Novelinha",
+      "note": "Ep.1 QA 9,3 · 30/12",
+      "ms": 93
+    },
+    {
+      "id": "mercari",
+      "name": "Mercari",
+      "note": "margem est. +¥2.800",
+      "ms": 28
+    },
+    {
+      "id": "lowticket",
+      "name": "Low ticket",
+      "note": "pronto · R$27 x R$37",
+      "ms": 27
+    },
+    {
+      "id": "funil",
+      "name": "Funil",
+      "note": "aguarda Hotlink",
+      "ms": 42
+    },
+    {
+      "id": "hotlink",
+      "name": "Hotlink",
+      "note": "aguarda Max afiliar",
+      "ms": 0
+    }
+  ],
+  "bloqueio": {
+    "id": "hotlink",
+    "label": "falta Hotlink",
+    "fala": "falta o Hotlink"
+  },
+  "agenda": [
+    {
+      "at": "29/12",
+      "what": "Checkpoint + H1 21h BRT",
+      "who": "GTA"
+    },
+    {
+      "at": "30/12",
+      "what": "Novelinha Ep.1 21h BRT",
+      "who": "GTA"
+    },
+    {
+      "at": "31/12",
+      "what": "Meta: 25 seg · 10 interações",
+      "who": "GTA"
+    },
+    {
+      "at": "03/01",
+      "what": "Relatório Mercari + lab",
+      "who": "domingo"
+    }
+  ],
+  "eventos": [
+    [
+      "gta",
+      "grade 12h/18h/19h/21h BRT agendada",
+      "ok",
+      "good"
+    ],
+    [
+      "novelinha",
+      "Ep.1 v4 adulta QA 9,3 aprovada",
+      "30/12",
+      "good"
+    ],
+    [
+      "gta",
+      "H1 A/B visível pronto QA 9,1",
+      "29/12",
+      "good"
+    ],
+    [
+      "mercari",
+      "garimpo noite: skeleton + 429",
+      "0 novos",
+      "warn"
+    ],
+    [
+      "mercari",
+      "QA de links ativo skill + crons",
+      "ok",
+      "good"
+    ],
+    [
+      "ceo",
+      "relatório 08:00 JST entregue",
+      "¥0/R$0",
+      "plain"
+    ],
+    [
+      "funil",
+      "estrutura pronta, aguarda Hotlink",
+      "espera",
+      "warn"
+    ],
+    [
+      "lowticket",
+      "CONTEÚDO PRONTO 30D QA 8,6",
+      "pronto",
+      "good"
+    ],
+    [
+      "dashboard",
+      "Jarvis CEO mobile live na Render",
+      "live",
+      "good"
+    ],
+    [
+      "roadmap",
+      "fase 1: fazer dar certo",
+      "ativo",
+      "plain"
+    ]
+  ],
+  "passos": [
+    {
+      "source": "max",
+      "text": "afiliar e mandar o Hotlink",
+      "seconds": 0.6,
+      "share": 0.3
+    },
+    {
+      "source": "caju",
+      "text": "página ponte + UTM no ar",
+      "seconds": 0.75,
+      "share": 0.45
+    },
+    {
+      "source": "caju",
+      "text": "conteúdo Shorts/TikTok/Threads + DM",
+      "seconds": 0.6,
+      "share": 0.6
+    },
+    {
+      "source": "caju",
+      "text": "conteúdo demonstração 14 dias",
+      "seconds": 0.65,
+      "share": 0.75
+    },
+    {
+      "source": "ceo",
+      "text": "medir clique → conversa → venda",
+      "seconds": 0.6,
+      "share": 0.9
+    },
+    {
+      "source": "ceo",
+      "text": "primeira venda real no CEO 08:00",
+      "seconds": 0.55,
+      "share": 1
+    }
+  ]
+}

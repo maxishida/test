@@ -1,5 +1,5 @@
 import gsap from 'gsap'
-import { DEPLOY, REVENUE, SERVICES, STEPS, STUCK_AT, VISITORS, rupees, type PanelId } from './data'
+import { DEPLOY, REVENUE, SERVICES, STEPS, STUCK_AT, SYNC, VISITORS, rupees, type PanelId } from './data'
 import type { ShapeName } from './core/shapes'
 import { restState, type CoreState, type World } from './core/world'
 import { LINES, type Line, type LineId, type Word } from './lines'
@@ -264,7 +264,7 @@ export class Assistant {
     await this.think(1.15)
   }
   private async briefing() {
-    await this.read('Bom dia, Max. Resumo da empresa, dados de vinte e oito de dezembro.')
+    await this.read(`Bom dia, Max. Resumo da empresa, dados sincronizados de ${SYNC.coletadoEm}.`)
     await this.wait(0.2)
     await this.topic('revenue')
     await this.topic('visitors')
