@@ -17,6 +17,7 @@ export interface JarvisHandle {
   wake(aloud?: boolean): void
   /** Say or type something to it. */
   ask(text: string): void
+  say(text: string): void
   tell(topic: Topic): void
   /** Answer its question. With `aloud` the recorded answer is heard. */
   choose(id: 'yes' | 'details' | 'no', aloud?: boolean): void
@@ -143,6 +144,7 @@ export function Jarvis({ ref, look = 'arc-cyan', muted = false, mark, onRollback
   useImperativeHandle(ref, () => ({
     wake: (aloud) => a.wake(aloud),
     ask: (text) => a.hear(text),
+    say: (text) => a.tellYou(text),
     tell: (topic) => a.tell(topic),
     choose: (id, aloud) => a.choose(id, aloud),
     sleep: () => a.sleep(),
