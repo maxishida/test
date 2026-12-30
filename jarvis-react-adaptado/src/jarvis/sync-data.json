@@ -1,23 +1,23 @@
 {
   "agenda": [
     {
-      "at": "30/12",
-      "what": "Novelinha Ep.1 21h BRT + grade 12h/18h",
+      "at": "31/12",
+      "what": "GTA 12h Retrospectiva + 18h teaser Ep.1→2 + 21h Ep.2 (voto real Ep.1)",
       "who": "GTA"
     },
     {
-      "at": "30/12",
-      "what": "Mercari 09:30/22:00 JST (último dia foco RAM/SSD)",
+      "at": "31/12",
+      "what": "Mercari 09:30/22:00 JST — publicar payload MIC pendente primeiro",
       "who": "Mercari"
     },
     {
       "at": "31/12",
-      "what": "Meta: 25 seg · 10 interações · Ep.2 21h BRT",
+      "what": "Meta do dia: 25 seg (faltam 6) · leitura H1 48h",
       "who": "GTA"
     },
     {
       "at": "03/01",
-      "what": "Relatório Mercari domingo + lab",
+      "what": "Relatório Mercari domingo + lab GTA",
       "who": "domingo"
     }
   ],
@@ -26,19 +26,19 @@
       "id": "gta",
       "ms": 19,
       "name": "GTA",
-      "note": "19 seg (+2) · 101 views/sem"
+      "note": "19 seg parados · 218 views/sem"
     },
     {
       "id": "novelinha",
       "ms": 93,
       "name": "Novelinha",
-      "note": "Ep.1 hoje 21h BRT · Ep.2 31/12"
+      "note": "Ep.1 no ar 30/12 21h BRT · Ep.2 hoje"
     },
     {
       "id": "mercari",
       "ms": 28,
       "name": "Mercari",
-      "note": "busca bloqueada · margem +¥2.800"
+      "note": "0 novos · MIC 503 noite · margem +¥2.800"
     },
     {
       "id": "lowticket",
@@ -64,53 +64,59 @@
     "id": "hotlink",
     "label": "falta Hotlink"
   },
-  "coletadoEm": "2026-12-30",
+  "coletadoEm": "2026-12-31",
   "eventos": [
     [
       "gta",
-      "19 seguidores (+2, saiu dos 17 travados)",
-      "29/12",
-      "good"
+      "19 seguidores parados (conferido 31/12 06:55 JST, 149 posts)",
+      "31/12",
+      "warn"
     ],
     [
       "gta",
-      "101 views 22–28/12, 39,6% não-seguidores, 2 interações",
+      "218 views 23–29/12 (-25,6%), 22,5% não-seguidores, 43 interações, 0 comentários/saves",
       "semana",
       "warn"
     ],
     [
       "gta",
-      "collab @modo.vicecity: 18 views/2 likes/1 repost (~16,5h)",
+      "collab @modo.vicecity: 20 views/2 likes/1 repost",
       "melhor recente",
       "good"
     ],
     [
       "novelinha",
-      "Ep.1 v4 hoje 21h BRT; Ep.2 corrigido REF-031",
-      "30/12",
+      "Ep.1 v4 no ar 30/12 21h BRT; Ep.2 hoje 21h BRT após voto real",
+      "31/12",
       "good"
     ],
     [
       "gta",
-      "grade 30/12 agendada sem 429; Stories 403",
+      "grade 31/12 agendada sem 429 (QA 9,1 e 9,0); Stories 403",
       "ok",
       "plain"
     ],
     [
-      "mercari",
-      "29/12 manhã+noite: skeleton, 0 novos, MIC 0/0/0",
-      "0/0",
+      "gta",
+      "loop de emergência CEO ABERTO: 0 interação em 6 peças",
+      "gate QA",
       "warn"
     ],
     [
       "mercari",
-      "Wii+20 ¥9.800 (último confirmado 28/12 noite)",
+      "30/12 manhã+noite: 0 novos; MIC manhã capas 5/5, noite HTTP 503",
+      "503",
+      "warn"
+    ],
+    [
+      "mercari",
+      "Wii+20 ¥9.800 reverificado 30/12 manhã",
       "margem +¥2.800",
       "plain"
     ],
     [
       "ceo",
-      "relatório 30/12: ¥0/R$0, horas não logadas",
+      "relatório 31/12: ¥0/R$0, horas não logadas",
       "08:00 JST",
       "plain"
     ],
@@ -119,22 +125,16 @@
       "estrutura pronta, aguarda Hotlink",
       "espera",
       "warn"
-    ],
-    [
-      "lowticket",
-      "CONTEÚDO PRONTO 30D QA 8,6, nada publicado",
-      "pronto",
-      "good"
     ]
   ],
-  "fonte": "reunião CEO 30/12/2026 (dados de 29/12: rotina GTA noite 29/12, Instagram conferido 30/12 06:55 JST, garimpos Mercari 29/12 manhã/noite, logs 29/12)",
+  "fonte": "reunião CEO 31/12/2026 (dados de 30/12: rotina GTA 30/12 23:33 JST, Instagram conferido 31/12 06:55 JST, garimpos Mercari 30/12 manhã/noite, reunião de emergência 30/12)",
   "gta": {
-    "interacoes": 2,
+    "interacoes": 43,
     "metaSeguidores": 25,
-    "novelinhaData": "30/12",
+    "novelinhaData": "31/12",
     "novelinhaQa": "9,3",
     "seguidores": 19,
-    "viewsSemana": 101
+    "viewsSemana": 218
   },
   "passos": [
     {
@@ -182,8 +182,8 @@
   "respostasCaju": [
     {
       "de": "Caju",
-      "em": "2026-12-30",
-      "texto": "Relatório CEO 30/12: GTA saiu dos 17 travados (19 seguidores), novelinha Ep.1 estreia hoje 21h BRT. Mercari segue com busca bloqueada, 0 novos. Receita ¥0/R$0. Falta o Hotlink pra funil andar."
+      "em": "2026-12-31",
+      "texto": "Relatório CEO 31/12: GTA 19 seguidores parados, 218 views na semana, 0 comentários/saves — loop de emergência aberto, Ep.2 hoje após voto do Ep.1. Mercari 0 novos, MIC 503 à noite com payload pendente. Receita ¥0/R$0. Falta o Hotlink."
     }
   ]
 }
