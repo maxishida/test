@@ -37,17 +37,36 @@ function App() {
   const [draft, setDraft] = useState('')
 
   useEffect(() => {
-    fetch('/api/voice/status')
-      .then((r) => r.json())
-      .then((s) => {
-        setJarvisOn(Boolean(s.jarvis))
-        setVoice(
-          s.jarvis
-            ? 'Jarvis PT ativo · VoiceStudio'
-            : 'Voz do navegador PT-BR ativa · Jarvis PT offline',
-        )
-      })
-      .catch(() => setVoice('Voz do navegador PT-BR ativa · Jarvis PT offline'))
+    let active = true
+    let checking = false
+    const refreshVoice = async () => {
+      if (!active || checking || document.hidden) return
+      checking = true
+      try {
+        const response = await fetch('/api/voice/status', {
+          cache: 'no-store', signal: AbortSignal.timeout(90000),
+        })
+        if (!response.ok) throw new Error()
+        const status = await response.json()
+        if (!active) return
+        setJarvisOn(status.jarvis === true)
+        const reason = String(status.detail || '')
+        const hint = /login (401|403)/.test(reason) ? 'chave do painel sem autorização'
+          : /503/.test(reason) ? 'aguardando conexão da GPU'
+          : /perfil/.test(reason) ? 'perfil de voz não confirmado'
+          : 'estúdio indisponível'
+        setVoice(status.jarvis === true ? 'Jarvis PT ativo · VoiceStudio' : 'Voz do navegador PT-BR · ' + hint)
+      } catch {
+        if (active) {
+          setJarvisOn(false)
+          setVoice('Voz do navegador PT-BR · estúdio indisponível')
+        }
+      } finally { checking = false }
+    }
+    void refreshVoice()
+    window.addEventListener('focus', refreshVoice)
+    window.addEventListener('caju:heard', refreshVoice)
+    document.addEventListener('visibilitychange', refreshVoice)
     const onState = (e: Event) => {
       setListening(Boolean((e as CustomEvent).detail))
       if ((e as CustomEvent).detail) setMicError('')
@@ -58,6 +77,10 @@ function App() {
     window.addEventListener('caju:mic-error', onMicError)
     window.addEventListener('caju:heard', onHeard)
     return () => {
+      active = false
+      window.removeEventListener("focus", refreshVoice)
+      window.removeEventListener("caju:heard", refreshVoice)
+      document.removeEventListener("visibilitychange", refreshVoice)
       window.removeEventListener('caju:listening', onState)
       window.removeEventListener('caju:mic-error', onMicError)
       window.removeEventListener('caju:heard', onHeard)
