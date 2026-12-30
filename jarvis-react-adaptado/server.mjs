@@ -11,6 +11,7 @@
 // VoiceStudio. Perfil exigido exato: "Jarvis PT - teste 5s" / da278cfe. Sem GPU, sem perfil ou
 // sem registro, responde 503 e o PWA usa a voz do navegador PT-BR nomeada na tela — nunca
 // outra voz do VoiceStudio.
+import { WebSocketServer } from 'ws'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
@@ -307,7 +308,7 @@ if (/^[a-f0-9]{64}$/i.test(process.env.JARVIS_WORKER_PUBLIC || '')) {
 }
 let activeUntil = 0
 let voiceJob = null
-function gpuReady() { return Date.now() < activeUntil }
+function gpuReady() { return socketWorker?.readyState===1 || Date.now() < activeUntil }
 function speakOnGpu(text, res) {
   if (voiceJob) throw new Error('GPU ocupada')
   return new Promise((resolve,reject)=>{
@@ -326,6 +327,11 @@ function speakOnGpu(text, res) {
     }
     voiceJob={id,text,finish,sent:false}
     res.once('close',cancel)
+    if (socketWorker?.readyState===1) {
+      Object.assign(voiceJob,{socket:socketWorker,sent:true,chunks:[],bytes:0,started:false})
+      socketWorker.send(JSON.stringify({id,path:'/ws/tts',method:'GET',ws:true,role:'agent'}))
+      socketWorker.send(JSON.stringify({id,data:JSON.stringify({text,voice:VOICE_ID,language:'pt'})}))
+    }
   })
 }
 
@@ -341,6 +347,7 @@ async function workerRequest(req,res) {
     if (!signed(req,raw,workerKey,'JARVIS-GPU-1')) return json(res,403,{error:'auth'})
     const msg=JSON.parse(raw)
     if (msg?.profile!==VOICE_ID || msg.name!==VOICE_NAME) return json(res,409,{error:'profile'})
+    if (voiceJob?.socket) return json(res,409,{error:"busy"})
     if (msg.op==='offline') {
       activeUntil=0
       voiceJob?.finish(null)
@@ -366,7 +373,7 @@ async function workerRequest(req,res) {
   } catch {return json(res,400,{error:'request'})}
 }
 
-createServer(async (req, res) => {
+const server=createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost')
   if (url.pathname === '/healthz') return res.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok')
   if (!PASS)
@@ -498,4 +505,76 @@ createServer(async (req, res) => {
       res.writeHead(404).end()
     }
   }
-}).listen(PORT, '0.0.0.0', () => console.log(`Jarvis CEO dashboard on ${PORT}`))
+})
+
+// Compatibility with the already-running Kaggle VoiceStudio worker.
+// This socket can only deliver PCM for a dashboard-initiated request.
+const workers = new WebSocketServer({noServer:true,perMessageDeflate:false,maxPayload:2000000})
+let socketWorker = null
+server.on('upgrade',(req,socket,head)=>{
+  if (!workerKey || req.url !== '/_studio/worker' || req.headers.origin || workers.clients.size>=12)
+    return socket.destroy()
+  workers.handleUpgrade(req,socket,head,ws=>{
+    const challenge='VoiceStudio session '+randomUUID()
+    const timeout=setTimeout(()=>ws.terminate(),10000)
+    let heartbeat, alive=true
+    ws.on('error',()=>ws.terminate())
+    ws.on('close',()=>{
+      clearTimeout(timeout)
+      clearInterval(heartbeat)
+      if (socketWorker===ws) {
+        socketWorker=null
+        if (voiceJob?.socket===ws) voiceJob.finish(null)
+      }
+    })
+    ws.once('message',(data,binary)=>{
+      if (binary || !/^[0-9a-f]{128}$/.test(data.toString()) ||
+          !verify(null,Buffer.from(challenge),workerKey,Buffer.from(data.toString(),'hex')) ||
+          socketWorker) return ws.terminate()
+      clearTimeout(timeout)
+      socketWorker=ws
+      statusCache=null
+      ws.on('pong',()=>{alive=true})
+      heartbeat=setInterval(()=>{
+        if (!alive) return ws.terminate()
+        alive=false
+        ws.ping()
+      },20000)
+      ws.on('message',(buf,isBinary)=>{
+        const job=voiceJob
+        if (!job || job.socket!==ws || isBinary) return
+        try {
+          const packet=JSON.parse(buf.toString())
+          if (packet.id!==job.id) return
+          if (packet.close || packet.status) return job.finish(null)
+          if (typeof packet.audio==='string') {
+            const chunk=Buffer.from(packet.audio,'base64')
+            job.bytes+=chunk.length
+            if (!job.started || job.bytes>5900000 || !chunk.length || chunk.length%2 ||
+                job.chunks.length>=4096 || chunk.toString('base64')!==packet.audio)
+              return job.finish(null)
+            job.chunks.push(chunk)
+          } else {
+            const event=JSON.parse(packet.data)
+            if (event.type==='ready') return
+            if (event.type==='start' && !job.started && event.engine==='omnivoice' &&
+                event.channels===1 && event.sample_rate===24000 && event.format==='pcm16') {
+              job.started=true
+              return
+            }
+            if (event.type==='done' && job.started && job.bytes>=4800 &&
+                event.samples===job.bytes/2 && event.sample_rate===24000) {
+              const pcm=Buffer.concat(job.chunks)
+              return job.finish(pcm.some(n=>n!==0)?pcm:null)
+            }
+            job.finish(null)
+          }
+        } catch { job.finish(null) }
+      })
+      ws.send('ready')
+    })
+    ws.send(challenge)
+  })
+})
+
+server.listen(PORT, '0.0.0.0', () => console.log(`Jarvis CEO dashboard on ${PORT}`))
