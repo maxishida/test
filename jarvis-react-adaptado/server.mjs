@@ -14,7 +14,7 @@
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
-import { createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign, timingSafeEqual } from 'node:crypto'
+import { createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign, verify, timingSafeEqual } from 'node:crypto'
 
 const PORT = Number(process.env.PORT ?? 8787)
 const USER = process.env.DASHBOARD_USER ?? 'max'
@@ -267,7 +267,35 @@ const cajuResponses = []
 const bridgeTokenOk = (req) => {
   const want = process.env.CAJU_BRIDGE_TOKEN ?? ''
   const got = String(req.headers['x-caju-token'] ?? '')
-  return want.length >= 16 && got.length === want.length && timingSafeEqual(Buffer.from(got), Buffer.from(want))
+  return want.length >= 16 && Buffer.byteLength(got) === Buffer.byteLength(want) && timingSafeEqual(Buffer.from(got), Buffer.from(want))
+}
+
+// The poller only sees an opaque revision. Message contents require authentication.
+const usedNonces = new Map()
+let revision = null
+let inboxKey = null
+try {
+  const key = process.env.CAJU_INBOX_PUBLIC
+  if (key) {
+    const parsed = createPublicKey({key:Buffer.from(key,'base64'), type:'spki', format:'der'})
+    if (parsed.asymmetricKeyType === 'ed25519') inboxKey = parsed
+  }
+} catch { console.error('CAJU_INBOX_PUBLIC inválida') }
+
+function signed(req, body) {
+  if (!inboxKey) return false
+  const time = req.headers['x-caju-time']
+  const nonce = req.headers['x-caju-nonce']
+  const sig = req.headers['x-caju-signature']
+  const now = Math.floor(Date.now()/1000)
+  if (!/^\d{10}$/.test(time ?? '') || Math.abs(now - Number(time)) > 90 ||
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(nonce ?? '') ||
+      typeof sig !== 'string' || sig.length !== 88 || usedNonces.has(nonce)) return false
+  const message = ['CAJU-PWA-1', time, nonce, req.method, req.url, body].join('\n')
+  if (!verify(null, Buffer.from(message), inboxKey, Buffer.from(sig,'base64'))) return false
+  for (const [id, expiry] of usedNonces) if (expiry < now) usedNonces.delete(id)
+  usedNonces.set(nonce, Number(time) + 90)
+  return true
 }
 
 createServer(async (req, res) => {
@@ -279,12 +307,19 @@ createServer(async (req, res) => {
       .end(
         '<meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#070312;color:#f4efff;font-family:system-ui;padding:24px"><h1>Caju CEO</h1><p>Defina a variável <b>DASHBOARD_PASSWORD</b> no painel da Render (Environment) e faça redeploy para liberar o acesso.</p></body>',
       )
+  if (inboxKey && req.url === '/api/caju/signal' && req.method === 'GET')
+    return json(res, 200, {revision})
   const isBridge = url.pathname.startsWith('/api/caju/')
+  const token = isBridge && bridgeTokenOk(req)
+  if (req.url === '/api/caju/messages' && req.method === 'GET' && signed(req, ''))
+    return json(res, 200, {messages:cajuQueue.filter(m=>m.status==='na-fila'),responses:[]})
+  const signatureCandidate = req.url === '/api/caju/responses' && req.method === 'POST' &&
+    inboxKey && req.headers['x-caju-signature']
   const auth = req.headers.authorization ?? ''
   const [user, pass] = auth.startsWith('Basic ')
     ? Buffer.from(auth.slice(6), 'base64').toString().split(/:(.*)/s).filter((_, i) => i < 2)
     : []
-  if (!(isBridge && bridgeTokenOk(req)) && (!user || !eq(user, USER) || !eq(pass ?? '', PASS)))
+  if (!token && !signatureCandidate && (!user || !eq(user, USER) || !eq(pass ?? '', PASS)))
     return res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Caju CEO", charset="UTF-8"' }).end('Acesso restrito')
 
   // ── voz Jarvis PT, tudo atrás do gate ─────────────────────────────────────
@@ -309,6 +344,7 @@ createServer(async (req, res) => {
     if (Date.now() - lastVoiceAt < 3000) return json(res, 429, { fallback: true, error: 'espera 3s entre falas' })
     lastVoiceAt = Date.now()
     let raw = ''
+    req.setEncoding('utf8')
     for await (const chunk of req) {
       raw += chunk
       if (raw.length > 4096) return json(res, 413, { fallback: true, error: 'texto grande demais' })
@@ -335,33 +371,42 @@ createServer(async (req, res) => {
     return json(res, 200, { messages: cajuQueue, responses: cajuResponses, nota: 'Resposta do Caju entra na sincronização (rotina CEO), não é chat instantâneo.' })
   if (url.pathname === '/api/caju/messages' && req.method === 'POST') {
     let raw = ''
+    req.setEncoding('utf8')
     for await (const chunk of req) {
       raw += chunk
       if (raw.length > 4096) return json(res, 413, { error: 'recado grande demais' })
     }
     let body = {}
     try { body = JSON.parse(raw) } catch { /* cai no 400 */ }
-    const text = String(body.text ?? '').trim()
+    const text = String(body?.text ?? '').trim()
     if (!text || text.length > 500) return json(res, 400, { error: 'recado inválido (1-500 caracteres)' })
     const msg = { id: randomUUID(), em: new Date().toISOString(), via: body.via === 'texto' ? 'texto' : 'voz', texto: text, status: 'na-fila' }
+    revision = randomUUID()
     cajuQueue.push(msg)
     if (cajuQueue.length > 100) cajuQueue.splice(0, cajuQueue.length - 100)
     return json(res, 201, { ok: true, message: msg, nota: 'Recado enviado pro Caju. A resposta entra na sincronização, não é chat instantâneo.' })
   }
   if (url.pathname === '/api/caju/responses' && req.method === 'POST') {
-    if (!bridgeTokenOk(req)) return json(res, 403, { error: 'resposta só pela rotina do Caju com token da ponte' })
     let raw = ''
+    req.setEncoding('utf8')
     for await (const chunk of req) {
       raw += chunk
       if (raw.length > 4096) return json(res, 413, { error: 'resposta grande demais' })
     }
-    let body = {}
-    try { body = JSON.parse(raw) } catch { /* cai no 400 */ }
-    const text = String(body.text ?? '').trim()
+    if (!token && !signed(req, raw)) return json(res,403,{error:'assinatura inválida'})
+    let body
+    try { body = JSON.parse(raw) } catch { return json(res,400,{error:'JSON inválido'}) }
+    const parent = cajuQueue.find(m => m.id === body?.respondeA)
+    if (!parent) return json(res,404,{error:'recado não encontrado'})
+    const previous = cajuResponses.find(r=>r.respondeA===parent.id)
+    if (previous) return json(res,200,{ok:true,response:previous})
+    const text = typeof body.text === 'string' ? body.text.trim() : ''
     if (!text || text.length > 1000) return json(res, 400, { error: 'resposta inválida (1-1000 caracteres)' })
     const resp = { id: randomUUID(), em: new Date().toISOString(), de: 'Caju', texto: text, respondeA: body.respondeA ?? null }
     cajuResponses.push(resp)
-    for (const m of cajuQueue) if (!body.respondeA || m.id === body.respondeA) m.status = 'respondido'
+    parent.status = 'respondido'
+    if (cajuResponses.length > 100) cajuResponses.shift()
+    if (!cajuQueue.some(m=>m.status==='na-fila')) revision = null
     return json(res, 201, { ok: true, response: resp })
   }
 
