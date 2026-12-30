@@ -1,124 +1,116 @@
 {
-  "coletadoEm": "2026-12-29",
-  "fonte": "reunião CEO 29/12/2026 (dados de 28/12: rotina GTA 28/12 23:33 JST, garimpos Mercari 28/12 manhã/noite, logs 28/12)",
-  "receita": {
-    "iene": 0,
-    "reais": 0,
-    "mercariMargemMaxIene": 2800
-  },
-  "gta": {
-    "seguidores": 17,
-    "viewsSemana": 96,
-    "interacoes": 0,
-    "metaSeguidores": 25,
-    "novelinhaQa": "9,3",
-    "novelinhaData": "30/12"
-  },
-  "ambientes": [
-    {
-      "id": "gta",
-      "name": "GTA",
-      "note": "17 seg · 96 views/sem",
-      "ms": 17
-    },
-    {
-      "id": "novelinha",
-      "name": "Novelinha",
-      "note": "Ep.1 QA 9,3 · 30/12",
-      "ms": 93
-    },
-    {
-      "id": "mercari",
-      "name": "Mercari",
-      "note": "margem est. +¥2.800",
-      "ms": 28
-    },
-    {
-      "id": "lowticket",
-      "name": "Low ticket",
-      "note": "pronto · R$27 x R$37",
-      "ms": 27
-    },
-    {
-      "id": "funil",
-      "name": "Funil",
-      "note": "aguarda Hotlink",
-      "ms": 42
-    },
-    {
-      "id": "hotlink",
-      "name": "Hotlink",
-      "note": "aguarda Max afiliar",
-      "ms": 0
-    }
-  ],
-  "bloqueio": {
-    "id": "hotlink",
-    "label": "falta Hotlink",
-    "fala": "falta o Hotlink"
-  },
   "agenda": [
     {
-      "at": "29/12",
-      "what": "Checkpoint + H1 21h BRT",
+      "at": "30/12",
+      "what": "Novelinha Ep.1 21h BRT + grade 12h/18h",
       "who": "GTA"
     },
     {
       "at": "30/12",
-      "what": "Novelinha Ep.1 21h BRT",
-      "who": "GTA"
+      "what": "Mercari 09:30/22:00 JST (último dia foco RAM/SSD)",
+      "who": "Mercari"
     },
     {
       "at": "31/12",
-      "what": "Meta: 25 seg · 10 interações",
+      "what": "Meta: 25 seg · 10 interações · Ep.2 21h BRT",
       "who": "GTA"
     },
     {
       "at": "03/01",
-      "what": "Relatório Mercari + lab",
+      "what": "Relatório Mercari domingo + lab",
       "who": "domingo"
     }
   ],
+  "ambientes": [
+    {
+      "id": "gta",
+      "ms": 19,
+      "name": "GTA",
+      "note": "19 seg (+2) · 101 views/sem"
+    },
+    {
+      "id": "novelinha",
+      "ms": 93,
+      "name": "Novelinha",
+      "note": "Ep.1 hoje 21h BRT · Ep.2 31/12"
+    },
+    {
+      "id": "mercari",
+      "ms": 28,
+      "name": "Mercari",
+      "note": "busca bloqueada · margem +¥2.800"
+    },
+    {
+      "id": "lowticket",
+      "ms": 27,
+      "name": "Low ticket",
+      "note": "pronto · R$27 x R$37"
+    },
+    {
+      "id": "funil",
+      "ms": 42,
+      "name": "Funil",
+      "note": "aguarda Hotlink"
+    },
+    {
+      "id": "hotlink",
+      "ms": 0,
+      "name": "Hotlink",
+      "note": "aguarda Max afiliar"
+    }
+  ],
+  "bloqueio": {
+    "fala": "falta o Hotlink",
+    "id": "hotlink",
+    "label": "falta Hotlink"
+  },
+  "coletadoEm": "2026-12-30",
   "eventos": [
     [
       "gta",
-      "grade 29/12 12h/18h/21h BRT agendada",
-      "ok",
+      "19 seguidores (+2, saiu dos 17 travados)",
+      "29/12",
       "good"
     ],
     [
       "gta",
-      "checkpoint 29/12: 17 seg, meta 25",
-      "hoje",
+      "101 views 22–28/12, 39,6% não-seguidores, 2 interações",
+      "semana",
       "warn"
     ],
     [
+      "gta",
+      "collab @modo.vicecity: 18 views/2 likes/1 repost (~16,5h)",
+      "melhor recente",
+      "good"
+    ],
+    [
       "novelinha",
-      "Ep.1 v4 adulta QA 9,3 aprovada",
+      "Ep.1 v4 hoje 21h BRT; Ep.2 corrigido REF-031",
       "30/12",
       "good"
     ],
     [
       "gta",
-      "H1 A/B Jato Shamal QA 9,1 hoje 21h BRT",
-      "29/12",
-      "good"
+      "grade 30/12 agendada sem 429; Stories 403",
+      "ok",
+      "plain"
     ],
     [
       "mercari",
-      "28/12 manhã+noite: skeleton/429, 0 novos",
+      "29/12 manhã+noite: skeleton, 0 novos, MIC 0/0/0",
       "0/0",
       "warn"
     ],
     [
       "mercari",
-      "Wii+20 reverificado ¥9.800",
+      "Wii+20 ¥9.800 (último confirmado 28/12 noite)",
       "margem +¥2.800",
       "plain"
     ],
     [
       "ceo",
-      "relatório 29/12: ¥0/R$0, horas não logadas",
+      "relatório 30/12: ¥0/R$0, horas não logadas",
       "08:00 JST",
       "plain"
     ],
@@ -130,60 +122,68 @@
     ],
     [
       "lowticket",
-      "CONTEÚDO PRONTO 30D QA 8,6",
+      "CONTEÚDO PRONTO 30D QA 8,6, nada publicado",
       "pronto",
-      "good"
-    ],
-    [
-      "dashboard",
-      "Jarvis sincronizado pelo CEO",
-      "live",
       "good"
     ]
   ],
+  "fonte": "reunião CEO 30/12/2026 (dados de 29/12: rotina GTA noite 29/12, Instagram conferido 30/12 06:55 JST, garimpos Mercari 29/12 manhã/noite, logs 29/12)",
+  "gta": {
+    "interacoes": 2,
+    "metaSeguidores": 25,
+    "novelinhaData": "30/12",
+    "novelinhaQa": "9,3",
+    "seguidores": 19,
+    "viewsSemana": 101
+  },
   "passos": [
     {
+      "seconds": 0.6,
+      "share": 0.3,
       "source": "max",
-      "text": "afiliar e mandar o Hotlink",
-      "seconds": 0.6,
-      "share": 0.3
+      "text": "afiliar e mandar o Hotlink"
     },
     {
-      "source": "caju",
-      "text": "página ponte + UTM no ar",
       "seconds": 0.75,
-      "share": 0.45
+      "share": 0.45,
+      "source": "caju",
+      "text": "página ponte + UTM no ar"
     },
     {
-      "source": "caju",
-      "text": "conteúdo Shorts/TikTok/Threads + DM",
       "seconds": 0.6,
-      "share": 0.6
+      "share": 0.6,
+      "source": "caju",
+      "text": "conteúdo Shorts/TikTok/Threads + DM"
     },
     {
-      "source": "caju",
-      "text": "conteúdo demonstração 14 dias",
       "seconds": 0.65,
-      "share": 0.75
+      "share": 0.75,
+      "source": "caju",
+      "text": "conteúdo demonstração 14 dias"
     },
     {
-      "source": "ceo",
-      "text": "medir clique → conversa → venda",
       "seconds": 0.6,
-      "share": 0.9
+      "share": 0.9,
+      "source": "ceo",
+      "text": "medir clique → conversa → venda"
     },
     {
-      "source": "ceo",
-      "text": "primeira venda real no CEO 08:00",
       "seconds": 0.55,
-      "share": 1
+      "share": 1,
+      "source": "ceo",
+      "text": "primeira venda real no CEO 08:00"
     }
   ],
+  "receita": {
+    "iene": 0,
+    "mercariMargemMaxIene": 2800,
+    "reais": 0
+  },
   "respostasCaju": [
     {
       "de": "Caju",
-      "em": "2026-12-29",
-      "texto": "Ponte Caju↔Jarvis ligada: fala com o Jarvis que o recado cai na minha fila. Minha resposta entra na sincronização da rotina CEO — não é chat instantâneo."
+      "em": "2026-12-30",
+      "texto": "Relatório CEO 30/12: GTA saiu dos 17 travados (19 seguidores), novelinha Ep.1 estreia hoje 21h BRT. Mercari segue com busca bloqueada, 0 novos. Receita ¥0/R$0. Falta o Hotlink pra funil andar."
     }
   ]
 }
