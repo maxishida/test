@@ -1,0 +1,52 @@
+import {spawn} from 'node:child_process'
+import {once} from 'node:events'
+import {generateKeyPairSync,sign,randomUUID} from 'node:crypto'
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {setTimeout as pause} from 'node:timers/promises'
+
+test('GPU polling requires the pinned key, consumes a request once and returns its PCM',async t=>{
+  const {privateKey,publicKey}=generateKeyPairSync('ed25519')
+  const port=String(42000+Math.floor(Math.random()*13000)),pass=randomUUID()
+  const app=spawn(process.execPath,['server.mjs'],{cwd:new URL('.',import.meta.url),env:{
+    DASHBOARD_PASSWORD:pass, PORT:port,
+    JARVIS_WORKER_PUBLIC:publicKey.export({format:'der',type:'spki'}).subarray(-32).toString('hex')
+  }})
+  t.after(()=>app.kill())
+  await once(app.stdout,'data')
+  const origin='http://127.0.0.1:'+port,path='/api/gpu/voice'
+  const auth={authorization:'Basic '+Buffer.from('max:'+pass).toString('base64')}
+  const make=(msg,key=privateKey)=>{
+    const body=JSON.stringify({profile:'da278cfe',name:'Jarvis PT - teste 5s',...msg})
+    const time=String(Math.floor(Date.now()/1000)),nonce=randomUUID()
+    const raw=['JARVIS-GPU-1',time,nonce,'POST',path,body].join('\n')
+    return {method:'POST',body,headers:{'x-caju-time':time,'x-caju-nonce':nonce,
+      'x-caju-signature':sign(null,Buffer.from(raw),key).toString('base64')}}
+  }
+  const call=req=>fetch(origin+path,req)
+  const poll={op:'poll',ready:true,device:'cuda'}
+  assert.equal((await call(make(poll,generateKeyPairSync('ed25519').privateKey))).status,403)
+  assert.equal((await call(make({...poll,profile:'other'}))).status,409)
+  const request=make(poll)
+  assert.equal((await call(request)).status,200)
+  assert.equal((await call(request)).status,403)
+  assert.equal((await fetch(origin+'/api/voice/status')).status,401)
+  assert.equal((await (await fetch(origin+'/api/voice/status',{headers:auth})).json()).device,'cuda')
+  const response=fetch(origin+'/api/voice',{method:'POST',headers:auth,body:JSON.stringify({text:'Teste'})})
+  let job
+  for(let i=0;i<30&&!job;i++){
+    await pause(15)
+    job=(await (await call(make(poll))).json()).job
+  }
+  assert.equal(job.text,'Teste')
+  assert.equal((await (await call(make(poll))).json()).job,null)
+  const pcm=Buffer.alloc(7200,1)
+  const result={op:'result',id:job.id,done:true,pcm:pcm.toString('base64'),rate:24000}
+  assert.equal((await call(make({...result,id:'wrong'}))).status,409)
+  assert.equal((await call(make(result))).status,200)
+  assert.equal((await call(make(result))).status,409)
+  const wav=Buffer.from(await (await response).arrayBuffer())
+  assert.equal(wav.toString('ascii',0,4),'RIFF')
+  assert.deepEqual(wav.subarray(44),pcm)
+  assert.equal((await call(make({op:'offline'}))).status,200)
+})

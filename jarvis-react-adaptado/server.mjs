@@ -282,8 +282,8 @@ try {
   }
 } catch { console.error('CAJU_INBOX_PUBLIC inválida') }
 
-function signed(req, body) {
-  if (!inboxKey) return false
+function signed(req, body, key=inboxKey, scope='CAJU-PWA-1') {
+  if (!key) return false
   const time = req.headers['x-caju-time']
   const nonce = req.headers['x-caju-nonce']
   const sig = req.headers['x-caju-signature']
@@ -291,11 +291,79 @@ function signed(req, body) {
   if (!/^\d{10}$/.test(time ?? '') || Math.abs(now - Number(time)) > 90 ||
       !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(nonce ?? '') ||
       typeof sig !== 'string' || sig.length !== 88 || usedNonces.has(nonce)) return false
-  const message = ['CAJU-PWA-1', time, nonce, req.method, req.url, body].join('\n')
-  if (!verify(null, Buffer.from(message), inboxKey, Buffer.from(sig,'base64'))) return false
+  const message = [scope, time, nonce, req.method, req.url, body].join('\n')
+  if (!verify(null, Buffer.from(message), key, Buffer.from(sig,'base64'))) return false
   for (const [id, expiry] of usedNonces) if (expiry < now) usedNonces.delete(id)
   usedNonces.set(nonce, Number(time) + 90)
   return true
+}
+
+// Only the pinned Kaggle worker may take or complete voice jobs.
+// Keep at most one utterance in RAM. Never replay after dispatch.
+let workerKey = null
+if (/^[a-f0-9]{64}$/i.test(process.env.JARVIS_WORKER_PUBLIC || '')) {
+  workerKey = createPublicKey({format:'der', type:'spki',
+    key:Buffer.from('302a300506032b6570032100'+process.env.JARVIS_WORKER_PUBLIC,'hex')})
+}
+let activeUntil = 0
+let voiceJob = null
+function gpuReady() { return Date.now() < activeUntil }
+function speakOnGpu(text, res) {
+  if (voiceJob) throw new Error('GPU ocupada')
+  return new Promise((resolve,reject)=>{
+    const id=randomUUID()
+    const cancel=()=>finish(null)
+    const timer=setTimeout(cancel,90000)
+    function finish(pcm) {
+      if (voiceJob?.id!==id) return
+      clearTimeout(timer)
+      res.off('close',cancel)
+      voiceJob=null
+      if (!pcm) {
+        activeUntil=0
+        reject(new Error('GPU sem áudio confirmado'))
+      } else resolve(wavFromPcm(pcm,24000))
+    }
+    voiceJob={id,text,finish,sent:false}
+    res.once('close',cancel)
+  })
+}
+
+async function workerRequest(req,res) {
+  if (!workerKey || !req.headers['x-caju-signature']) return json(res,403,{error:'auth'})
+  try {
+    let raw=''
+    req.setEncoding('utf8')
+    for await (const chunk of req) {
+      raw+=chunk
+      if (raw.length>8000000) return json(res,413,{error:'size'})
+    }
+    if (!signed(req,raw,workerKey,'JARVIS-GPU-1')) return json(res,403,{error:'auth'})
+    const msg=JSON.parse(raw)
+    if (msg?.profile!==VOICE_ID || msg.name!==VOICE_NAME) return json(res,409,{error:'profile'})
+    if (msg.op==='offline') {
+      activeUntil=0
+      voiceJob?.finish(null)
+      return json(res,200,{ok:true})
+    }
+    if (msg.op==='poll' && msg.device==='cuda' && msg.ready===true) {
+      activeUntil=Date.now()+15000
+      if (!voiceJob || voiceJob.sent) return json(res,200,{job:null})
+      voiceJob.sent=true
+      return json(res,200,{job:{id:voiceJob.id,text:voiceJob.text,language:'pt',voice:VOICE_ID}})
+    }
+    if (msg.op!=='result' || !voiceJob?.sent || msg.id!==voiceJob.id)
+      return json(res,409,{error:'job'})
+    const pcm=typeof msg.pcm==='string' ? Buffer.from(msg.pcm,'base64') : null
+    if (msg.done!==true || msg.rate!==24000 || !pcm || pcm.length<4800 ||
+        pcm.length%2 || !pcm.some(x=>x!==0) || pcm.toString('base64')!==msg.pcm) {
+      voiceJob.finish(null)
+      return json(res,422,{error:'audio'})
+    }
+    activeUntil=Date.now()+15000
+    voiceJob.finish(pcm)
+    return json(res,200,{ok:true})
+  } catch {return json(res,400,{error:'request'})}
 }
 
 createServer(async (req, res) => {
@@ -307,6 +375,7 @@ createServer(async (req, res) => {
       .end(
         '<meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#070312;color:#f4efff;font-family:system-ui;padding:24px"><h1>Caju CEO</h1><p>Defina a variável <b>DASHBOARD_PASSWORD</b> no painel da Render (Environment) e faça redeploy para liberar o acesso.</p></body>',
       )
+  if (req.url === '/api/gpu/voice' && req.method === 'POST') return workerRequest(req,res)
   if (inboxKey && req.url === '/api/caju/signal' && req.method === 'GET')
     return json(res, 200, {revision})
   const isBridge = url.pathname.startsWith('/api/caju/')
@@ -339,7 +408,7 @@ createServer(async (req, res) => {
         )
     return json(res, 200, info)
   }
-  if (url.pathname === '/api/voice/status' && req.method === 'GET') return json(res, 200, await voiceStatus())
+  if (url.pathname === '/api/voice/status' && req.method === 'GET') return json(res, 200, gpuReady() ? {jarvis:true,voice:VOICE_NAME,device:'cuda',source:'kaggle',fallback:null} : await voiceStatus())
   if (url.pathname === '/api/voice' && req.method === 'POST') {
     if (Date.now() - lastVoiceAt < 3000) return json(res, 429, { fallback: true, error: 'espera 3s entre falas' })
     lastVoiceAt = Date.now()
@@ -353,7 +422,7 @@ createServer(async (req, res) => {
     try { text = String(JSON.parse(raw).text ?? '').trim() } catch { /* cai no 400 abaixo */ }
     if (!text || text.length > 500) return json(res, 400, { fallback: true, error: 'texto inválido (1-500 caracteres)' })
     try {
-      const wav = await jarvisSpeak(text)
+      const wav = gpuReady() ? await speakOnGpu(text,res) : await jarvisSpeak(text)
       return res.writeHead(200, { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' }).end(wav)
     } catch (e) {
       studioSession = null
