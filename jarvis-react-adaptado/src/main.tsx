@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState } from 'react'
+import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import { Jarvis } from './jarvis'
@@ -6,7 +6,7 @@ import { services } from './services'
 import { SYNC } from './jarvis/data'
 
 interface Recado { id: string; em: string; via?: string; texto: string; status?: string }
-interface Resposta { id?: string; em: string; de?: string; texto: string }
+interface Resposta { respondeA?: string; id?: string; em: string; de?: string; texto: string }
 const SYNC_RESPOSTAS = ((SYNC as unknown as { respostasCaju?: Resposta[] }).respostasCaju ?? []) as Resposta[]
 
 interface VoiceKey {
@@ -88,15 +88,39 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const speaker = useRef<import('./jarvis/Jarvis').JarvisHandle>(null)
+  const awaiting = useRef(new Map<string, string>())
+  const refreshId = useRef(0)
   const loadRecados = async () => {
+    const seq = ++refreshId.current
     try {
       const r = await fetch('/api/caju/messages')
       if (!r.ok) return
       const d = (await r.json()) as { messages: Recado[]; responses: Resposta[] }
+      if (seq !== refreshId.current) return
+      for (const reply of d.responses) {
+        if (!reply.respondeA || !awaiting.current.has(reply.respondeA)) continue
+        const spoken = awaiting.current.get(reply.respondeA) === 'voz'
+        awaiting.current.delete(reply.respondeA)
+        setSentNote('Caju: ' + reply.texto.slice(0, 150))
+        if (spoken && !document.hidden && !listening) speaker.current?.say(reply.texto)
+      }
       setRecados(d.messages)
       setRespostas([...SYNC_RESPOSTAS, ...d.responses])
     } catch { /* fila indisponível: mantém o que já está na tela */ }
   }
+  useEffect(() => {
+    const poll = () => {
+      if (!document.hidden && (recadosOpen || awaiting.current.size)) void loadRecados()
+    }
+    const timer = window.setInterval(poll, 7000)
+    document.addEventListener('visibilitychange', poll)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', poll)
+    }
+  }, [recadosOpen, listening])
+
   const sendRecado = async (text: string, via: 'voz' | 'texto') => {
     const texto = text.trim()
     if (!texto) return
@@ -107,7 +131,12 @@ function App() {
         body: JSON.stringify({ text: texto, via }),
       })
       if (!r.ok) throw new Error(String(r.status))
-      setSentNote('Recado enviado pro Caju ✓ A resposta entra na sincronização — não é chat instantâneo.')
+      const data = await r.json()
+      awaiting.current.set(data.message.id, via)
+      window.setTimeout(() => {
+        if (awaiting.current.delete(data.message.id)) setSentNote('Ainda sem resposta. Confira os recados mais tarde.')
+      }, 300000)
+      setSentNote('Recado na fila. Aguardando o Caju…')
       void loadRecados()
     } catch {
       setSentNote('Não consegui enviar o recado pro Caju agora. Tenta de novo.')
@@ -136,7 +165,7 @@ function App() {
 
   return (
     <>
-      <Jarvis look="violet" {...services} />
+      <Jarvis ref={speaker} onAsk={async () => 'Vou aguardar a resposta do Caju.'} look="violet" {...services} />
       <div className="caju-voicebar">
         <p className="caju-voice" role="status">
           {voice}
@@ -195,9 +224,7 @@ function App() {
             </button>
             <h2>Recados pro Caju</h2>
             <p>
-              Falar com o Jarvis é falar com o Caju: o que tu fala (ou escreve aqui) cai na fila dele. A
-              resposta entra na <b>sincronização da rotina CEO</b> — não é chat instantâneo nem API de
-              terceiro.
+              Envie por texto ou voz. As respostas aparecem aqui automaticamente enquanto o painel está aberto.
             </p>
             <div className="caju-thread">
               {respostas.map((r, i) => (
@@ -205,6 +232,7 @@ function App() {
                   <b>Caju</b> <span>{r.em.slice(0, 10)}</span>
                   <br />
                   {r.texto}
+                  <button type="button" className="caju-keylink" onClick={() => speaker.current?.say(r.texto)}>Ouvir</button>
                 </p>
               ))}
               {recados.length === 0 && <p className="caju-keynote">Nenhum recado na fila ainda. Toca Falar e fala comigo.</p>}
