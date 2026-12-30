@@ -68,18 +68,37 @@ let studioSession = null // { cookie, expiresAt }
 let statusCache = null // { at, body }
 
 async function studioFetch(path, { method = 'GET', headers = {}, body, timeoutMs = 20000 } = {}) {
-  const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs)
-  try {
-    return await fetch(STUDIO + path, { method, headers, body, redirect: 'manual', signal: ctrl.signal })
-  } finally {
-    clearTimeout(timer)
-  }
+  return fetch(STUDIO + path, { method, headers, body, redirect: 'manual',
+    signal: AbortSignal.timeout(timeoutMs) })
+}
+
+let checking
+async function readyCookie() {
+  if (checking) return checking
+  checking = (async () => {
+    for (let attempt = 0; ; attempt++) {
+      let cookie
+      try {
+        cookie = await studioLogin()
+        await assertJarvisProfile(cookie)
+        return cookie
+      } catch (err) {
+        const expired = / (401|403|302|303|307|308)$/.test(err.message)
+        if (expired && cookie === studioSession?.cookie) studioSession = null
+        statusCache = null
+        const transient = / (502|503|504)$/.test(err.message) ||
+          err.name === 'TimeoutError' || err.message === 'fetch failed'
+        if (attempt || !(expired && cookie || transient)) throw err
+        if (transient) await new Promise(resolve => setTimeout(resolve, 1200))
+      }
+    }
+  })().finally(() => { checking = null })
+  return checking
 }
 
 async function studioLogin() {
   if (studioSession && studioSession.expiresAt > Date.now()) return studioSession.cookie
-  const ch = await studioFetch('/_studio/challenge')
+  const ch = await studioFetch('/_studio/challenge', {timeoutMs: 55000})
   if (!ch.ok) throw new Error(`challenge ${ch.status}`)
   const { challenge } = await ch.json()
   if (typeof challenge !== 'string' || !challenge) throw new Error('challenge inválido')
@@ -97,13 +116,13 @@ async function studioLogin() {
   return studioSession.cookie
 }
 
-function parseMcpBody(text) {
+function parseMcpBody(text, id) {
   const trimmed = text.trim()
   if (trimmed.startsWith('{')) return JSON.parse(trimmed)
   let last = null
   for (const line of trimmed.split('\n')) {
     if (line.startsWith('data:')) {
-      try { last = JSON.parse(line.slice(5).trim()) } catch { /* ignora linha parcial */ }
+      try { last = JSON.parse(line.slice(5).trim()); if (last.id === id) return last } catch { /* ignora linha parcial */ }
     }
   }
   if (!last) throw new Error('resposta MCP inválida')
@@ -111,6 +130,8 @@ function parseMcpBody(text) {
 }
 
 async function mcpCall(cookie, method, params, sessionId) {
+  const notification = method.startsWith('notifications/')
+  const id = randomUUID()
   const res = await studioFetch('/mcp/', {
     method: 'POST',
     headers: {
@@ -120,10 +141,15 @@ async function mcpCall(cookie, method, params, sessionId) {
       Cookie: cookie,
       ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
     },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    body: JSON.stringify({ jsonrpc: '2.0', ...(notification ? {} : {id}), method, params }),
   })
   if (!res.ok) throw new Error(`mcp ${method} ${res.status}`)
-  return { json: parseMcpBody(await res.text()), sessionId: res.headers.get('mcp-session-id') ?? sessionId }
+  const raw = await res.text()
+  if (notification && !raw.trim()) return
+  const json = parseMcpBody(raw, id)
+  if (json.error || json.result?.isError || (!notification && (json.id !== id || !json.result)))
+    throw new Error('MCP falhou em ' + method)
+  return { json, sessionId: res.headers.get('mcp-session-id') ?? sessionId }
 }
 
 function findProfiles(node, out = []) {
@@ -145,9 +171,9 @@ async function assertJarvisProfile(cookie) {
     capabilities: {},
     clientInfo: { name: 'caju-jarvis-pwa', version: '1.0.0' },
   })
-  await mcpCall(cookie, 'notifications/initialized', {}, init.sessionId).catch(() => {})
+  await mcpCall(cookie, 'notifications/initialized', {}, init.sessionId)
   const res = await mcpCall(cookie, 'tools/call', { name: 'list_voices', arguments: {} }, init.sessionId)
-  const profiles = findProfiles(res.json)
+  const profiles = findProfiles(res.json.result.structuredContent ?? res.json.result.content)
   const exact = profiles.filter((p) => p.name === VOICE_NAME && p.id === VOICE_ID)
   if (exact.length !== 1) throw new Error('perfil Jarvis PT exato ausente ou duplicado')
 }
@@ -162,22 +188,37 @@ function wavFromPcm(pcm, sampleRate) {
   return Buffer.concat([header, pcm])
 }
 
+async function* audioLines(body) {
+  let pending = '', size = 0
+  for await (const chunk of body.pipeThrough(new TextDecoderStream())) {
+    size += chunk.length
+    if (size > 24000000) throw new Error('áudio grande demais')
+    const parts = (pending + chunk).split('\n')
+    pending = parts.pop()
+    yield* parts
+  }
+  if (pending.trim()) yield pending
+}
+
 async function jarvisSpeak(text) {
-  const cookie = await studioLogin()
-  await assertJarvisProfile(cookie)
+  const cookie = await readyCookie()
   const res = await studioFetch('/stream/tts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson', Cookie: cookie },
     body: JSON.stringify({ text, voice: VOICE_ID, language: 'pt' }),
     timeoutMs: 120000,
   })
-  if (!res.ok) throw new Error(`stream ${res.status}`)
-  const body = await res.text()
+  if (!res.ok) {
+    if ([401,403].includes(res.status) && studioSession?.cookie === cookie) studioSession = null
+    statusCache = null
+    throw new Error('stream ' + res.status)
+  }
   let sampleRate = 24000
   const chunks = []
   let done = false
-  for (const line of body.split('\n')) {
+  for await (const line of audioLines(res.body)) {
     if (!line.trim()) continue
+    if (done) throw new Error('dados após done')
     const ev = JSON.parse(line)
     if (ev.type === 'start') sampleRate = Number(ev.sample_rate ?? ev.sampleRate ?? ev.rate_hz ?? sampleRate)
     else if (ev.type === 'audio' && typeof ev.pcm === 'string') chunks.push(Buffer.from(ev.pcm, 'base64'))
@@ -185,23 +226,22 @@ async function jarvisSpeak(text) {
     else if (ev.type === 'error') throw new Error('stream error')
   }
   const pcm = Buffer.concat(chunks)
-  if (!done || pcm.length === 0 || pcm.length % 2 !== 0) throw new Error('áudio incompleto')
+  if (!Number.isInteger(sampleRate) || sampleRate < 8000 || sampleRate > 192000 || !done || pcm.length === 0 || pcm.length % 2 !== 0) throw new Error('áudio incompleto')
   return wavFromPcm(pcm, sampleRate)
 }
 
 async function voiceStatus() {
-  if (statusCache && Date.now() - statusCache.at < 60000) return statusCache.body
+  if (statusCache && Date.now() - statusCache.at < (statusCache.body.jarvis ? 15000 : 3000)) return statusCache.body
   let body
   try {
-    const cookie = await studioLogin()
-    await assertJarvisProfile(cookie)
+    const cookie = await readyCookie()
     body = { jarvis: true, voice: VOICE_NAME, fallback: null }
   } catch (e) {
     body = {
       jarvis: false,
       voice: 'navegador PT-BR',
       fallback: 'Jarvis PT offline: registrar a chave pública do dashboard no VoiceStudio e ligar a GPU Kaggle',
-      detail: String(e?.message ?? e).slice(0, 120),
+      detail: /^(mcp |MCP |login |challenge |perfil )/.test(e.message) ? e.message : e.name,
     }
   }
   statusCache = { at: Date.now(), body }
