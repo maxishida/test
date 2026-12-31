@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import { Jarvis } from './jarvis'
-import { services } from './services'
+import { services, transcribe } from './services'
 import { SYNC } from './jarvis/data'
 
 interface Recado { id: string; em: string; via?: string; texto: string; status?: string }
@@ -24,6 +24,7 @@ interface VoiceKey {
 function App() {
   const [voice, setVoice] = useState('Voz: conferindo Jarvis PT…')
   const [jarvisOn, setJarvisOn] = useState(false)
+  const [studioMic, setStudioMic] = useState(false)
   const [listening, setListening] = useState(false)
   const [micError, setMicError] = useState('')
   const [keyOpen, setKeyOpen] = useState(false)
@@ -49,6 +50,7 @@ function App() {
         if (!response.ok) throw new Error()
         const status = await response.json()
         if (!active) return
+        setStudioMic(status.stt === true)
         setJarvisOn(status.jarvis === true)
         const reason = String(status.detail || '')
         const hint = /login (401|403)/.test(reason) ? 'chave do painel sem autorização'
@@ -58,11 +60,15 @@ function App() {
         setVoice(status.jarvis === true ? 'Jarvis PT ativo · VoiceStudio' : 'Voz do navegador PT-BR · ' + hint)
       } catch {
         if (active) {
+          setStudioMic(false)
           setJarvisOn(false)
           setVoice('Voz do navegador PT-BR · estúdio indisponível')
         }
       } finally { checking = false }
     }
+    const onPlayback = (e: Event) => setVoice(String((e as CustomEvent).detail))
+    window.addEventListener('caju:playback', onPlayback)
+    const checkTimer = window.setInterval(refreshVoice, 30000)
     void refreshVoice()
     window.addEventListener('focus', refreshVoice)
     window.addEventListener('caju:heard', refreshVoice)
@@ -78,6 +84,8 @@ function App() {
     window.addEventListener('caju:heard', onHeard)
     return () => {
       active = false
+      clearInterval(checkTimer)
+      window.removeEventListener('caju:playback', onPlayback)
       window.removeEventListener("focus", refreshVoice)
       window.removeEventListener("caju:heard", refreshVoice)
       document.removeEventListener("visibilitychange", refreshVoice)
@@ -113,7 +121,7 @@ function App() {
     const poll = () => {
       if (!document.hidden && (recadosOpen || awaiting.current.size)) void loadRecados()
     }
-    const timer = window.setInterval(poll, 7000)
+    const timer = window.setInterval(poll, 1500)
     document.addEventListener('visibilitychange', poll)
     return () => {
       window.clearInterval(timer)
@@ -165,7 +173,7 @@ function App() {
 
   return (
     <>
-      <Jarvis ref={speaker} onAsk={async () => 'Vou aguardar a resposta do Caju.'} look="violet" {...services} />
+      <Jarvis ref={speaker} onAsk={async () => ''} onTranscribe={studioMic ? transcribe : undefined} look="violet" {...services} />
       <div className="caju-voicebar">
         <p className="caju-voice" role="status">
           {voice}

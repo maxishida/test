@@ -1,0 +1,87 @@
+export type Speech = Blob | string | ReadableStream<Uint8Array>
+
+async function* frames(stream: ReadableStream<Uint8Array>) {
+  const reader = stream.getReader()
+  const decoder = new TextDecoder()
+  let pending = ''
+  let bytes = 0
+  let done = false
+  try {
+    while (true) {
+      const part = await reader.read()
+      if (part.done) break
+      pending += decoder.decode(part.value, { stream: true })
+      if (pending.length > 9000000) throw Error('Frame grande')
+      const lines = pending.split('\n')
+      pending = lines.pop()!
+      for (const line of lines) {
+        if (done) throw Error('Após fim')
+        const frame = JSON.parse(line)
+        if (frame.type === 'done' && bytes && frame.samples === bytes / 2) {
+          done = true
+          continue
+        }
+        if (frame.type !== 'audio' || typeof frame.pcm !== 'string') throw Error('Frame inválido')
+        const data = atob(frame.pcm)
+        bytes += data.length
+        if (!data.length || data.length % 2 || bytes > 5900000) throw Error('PCM inválido')
+        const pcm = new Float32Array(data.length / 2)
+        for (let i = 0; i < data.length; i += 2) {
+          const sample = data.charCodeAt(i) | (data.charCodeAt(i + 1) << 8)
+          pcm[i / 2] = ((sample << 16) >> 16) / 32768
+        }
+        yield pcm
+      }
+    }
+    if (!done || pending.trim()) throw Error('Fluxo incompleto')
+  } finally {
+    await reader.cancel().catch(() => {})
+  }
+}
+
+export async function playSpeech(ctx: AudioContext, speech: Speech, signal: AbortSignal, first: () => void) {
+  const nodes = new Set<AudioBufferSourceNode>()
+  let next = 0
+  let last = Promise.resolve()
+  let started = false
+  const stop = () => {
+    for (const node of nodes) {
+      node.stop()
+      node.disconnect()
+    }
+  }
+  const queue = (buffer: AudioBuffer) => {
+    signal.throwIfAborted()
+    if (ctx.state !== 'running') throw Error('Áudio bloqueado')
+    const node = ctx.createBufferSource()
+    node.buffer = buffer
+    node.connect(ctx.destination)
+    nodes.add(node)
+    last = new Promise<void>(resolve => {
+      node.onended = () => { nodes.delete(node); node.disconnect(); resolve() }
+    })
+    next = Math.max(ctx.currentTime, next)
+    node.start(next)
+    next += buffer.duration
+    if (!started) { started = true; first() }
+  }
+  signal.addEventListener('abort', stop, { once: true })
+  try {
+    if (speech instanceof ReadableStream) {
+      for await (const pcm of frames(speech)) {
+        const buffer = ctx.createBuffer(1, pcm.length, 24000)
+        buffer.getChannelData(0).set(pcm)
+        queue(buffer)
+      }
+    } else {
+      const source = typeof speech === 'string' ? await fetch(speech, { signal }) : speech
+      const buffer = await ctx.decodeAudioData(await source.arrayBuffer())
+      if (!buffer.length || !buffer.getChannelData(0).some(v => v !== 0)) throw Error('Áudio vazio')
+      queue(buffer)
+    }
+    await last
+  } finally {
+    signal.removeEventListener('abort', stop)
+    stop()
+  }
+}

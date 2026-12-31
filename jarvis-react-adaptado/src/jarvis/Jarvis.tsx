@@ -130,7 +130,10 @@ export function Jarvis({ ref, look = 'arc-cyan', muted = false, mark, onRollback
     return () => window.removeEventListener('resize', size)
   }, [])
   useEffect(() => {
+    const unlock = () => a.sounds.unlock()
+    window.addEventListener('pointerdown', unlock)
     const key = (e: KeyboardEvent) => {
+      unlock()
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement) return
       if (e.code === 'Space') {
         e.preventDefault()
@@ -138,7 +141,10 @@ export function Jarvis({ ref, look = 'arc-cyan', muted = false, mark, onRollback
       } else if (e.key === 'Escape') a.sleep()
     }
     window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
+    return () => {
+      window.removeEventListener('keydown', key)
+      window.removeEventListener('pointerdown', unlock)
+    }
   }, [a])
 
   useImperativeHandle(ref, () => ({
