@@ -308,6 +308,9 @@ if (/^[a-f0-9]{64}$/i.test(process.env.JARVIS_WORKER_PUBLIC || '')) {
   workerKey = createPublicKey({format:'der', type:'spki',
     key:Buffer.from('302a300506032b6570032100'+process.env.JARVIS_WORKER_PUBLIC,'hex')})
 }
+// V15 cannot cancel local inference. Acknowledge only the late result of a
+// cancelled, already dispatched poll so its raise_for_status() loop stays alive.
+const discardedPolls = new Map()
 let activeUntil = 0
 let voiceJob = null
 function gpuReady() { return socketWorker?.readyState===1 || Date.now() < activeUntil }
@@ -338,7 +341,13 @@ function speakPart(text, res, stream, priorSamples) {
       }
       res.write(JSON.stringify({type:'audio',pcm:pcm.toString('base64')})+'\n')
     }
-    const cancel=()=>finish(null)
+    const cancel=()=>{
+      if (voiceJob?.id===id && voiceJob.sent && !voiceJob.socket) {
+        for (const [key,expiry] of discardedPolls) if (expiry<=Date.now()) discardedPolls.delete(key)
+        discardedPolls.set(id,Date.now()+95000)
+      }
+      finish(null)
+    }
     const timer=setTimeout(cancel,90000)
     function finish(pcm) {
       if (voiceJob?.id!==id) return
@@ -379,6 +388,10 @@ async function workerRequest(req,res) {
     if (!signed(req,raw,workerKey,'JARVIS-GPU-1')) return json(res,403,{error:'auth'})
     const msg=JSON.parse(raw)
     if (msg?.profile!==VOICE_ID || msg.name!==VOICE_NAME) return json(res,409,{error:'profile'})
+    if (msg.op==='result' && discardedPolls.get(msg.id)>Date.now()) {
+      discardedPolls.delete(msg.id)
+      return json(res,200,{discarded:true})
+    }
     if (voiceJob?.socket) return json(res,409,{error:"busy"})
     if (msg.op==='offline') {
       activeUntil=0

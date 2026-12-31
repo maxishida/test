@@ -68,5 +68,22 @@ test('GPU polling requires the pinned key, consumes a request once and returns i
   assert.equal(Buffer.from(frames[0].pcm,'base64')[0],1)
   assert.equal(Buffer.from(frames[1].pcm,'base64')[0],2)
   assert.deepEqual(frames[2],{type:'done',samples:7200})
+  // A stopped listener cannot take down the signed polling notebook.
+  const ctrl=new AbortController()
+  const interrupted=fetch(origin+'/api/voice',{method:'POST',signal:ctrl.signal,
+    headers:auth,body:JSON.stringify({text:'Pare'})})
+  let cancelled
+  for(let i=0;i<30&&!cancelled;i++){
+    await pause(12)
+    cancelled=(await (await call(make(poll))).json()).job
+  }
+  assert.equal(cancelled.text,'Pare')
+  ctrl.abort()
+  await assert.rejects(interrupted,{name:'AbortError'})
+  await pause(40)
+  const late=await call(make({...result,id:cancelled.id}))
+  assert.equal(late.status,200)
+  assert.deepEqual(await late.json(),{discarded:true})
+  assert.equal((await call(make({...result,id:cancelled.id}))).status,409)
   assert.equal((await call(make({op:'offline'}))).status,200)
 })
