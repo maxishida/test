@@ -16,15 +16,25 @@ async function call(path, body, signal, accept = 'application/json') {
     body: body ? JSON.stringify(body) : undefined,
   })
 }
-export async function status() {
+export async function status(timeout = 10000) {
+  const start = performance.now()
+  const offline = detail => ({jarvis:false, detail, fallback:true, ms:Math.round(performance.now()-start)})
   try {
-    const res = await call('/v1/status', null, AbortSignal.timeout(6000))
-    if (!res.ok) throw Error()
+    const res = await call('/v1/status', null, AbortSignal.timeout(timeout))
+    if (!res.ok) {
+      await res.body?.cancel()
+      return offline([401,403].includes(res.status) ? 'login '+res.status : 'gateway '+res.status)
+    }
     const data = await res.json()
-    if (data.jarvis === true && data.device === 'cuda' && data.source === 'kaggle' &&
-        data.profile_id === 'da278cfe' && data.voice === 'Jarvis PT - teste 5s') return data
-  } catch { /* An upstream failure must never turn into an active studio badge. */ }
-  return { jarvis:false, detail:'503', fallback:true }
+    if (data.connected === false && data.jarvis === false)
+      return {...offline('GPU offline'),authenticated:true}
+    if (data.connected === true && data.jarvis === true && data.device === 'cuda' && data.source === 'kaggle' &&
+        data.profile_id === 'da278cfe' && data.voice === 'Jarvis PT - teste 5s') {
+      return {jarvis:true,voice:data.voice,source:'kaggle',device:'cuda',fallback:null,
+        stt:data.stt === true,authenticated:true,ms:Math.round(performance.now()-start)}
+    }
+    return offline('perfil ausente')
+  } catch { return offline('gateway indisponível') }
 }
 export async function relay(res, text, stream) {
   const controller = new AbortController()

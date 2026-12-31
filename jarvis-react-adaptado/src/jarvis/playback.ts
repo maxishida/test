@@ -6,6 +6,7 @@ async function* frames(stream: ReadableStream<Uint8Array>) {
   let pending = ''
   let bytes = 0
   let done = false
+  let audible = false
   try {
     while (true) {
       const part = await reader.read()
@@ -30,10 +31,11 @@ async function* frames(stream: ReadableStream<Uint8Array>) {
           const sample = data.charCodeAt(i) | (data.charCodeAt(i + 1) << 8)
           pcm[i / 2] = ((sample << 16) >> 16) / 32768
         }
+        audible ||= pcm.some(x=>x!==0)
         yield pcm
       }
     }
-    if (!done || pending.trim()) throw Error('Fluxo incompleto')
+    if (!done || !audible || pending.trim()) throw Error('Fluxo incompleto')
   } finally {
     await reader.cancel().catch(() => {})
   }
@@ -44,6 +46,8 @@ export async function playSpeech(ctx: AudioContext, speech: Speech, signal: Abor
   let next = 0
   let last = Promise.resolve()
   let started = false
+  let rejectAbort!: (e: unknown) => void
+  const interrupted = new Promise<never>((_, reject) => { rejectAbort = reject })
   const stop = () => {
     for (const node of nodes) {
       node.stop()
@@ -65,7 +69,14 @@ export async function playSpeech(ctx: AudioContext, speech: Speech, signal: Abor
     next += buffer.duration
     if (!started) { started = true; first() }
   }
-  signal.addEventListener('abort', stop, { once: true })
+  const abort = () => {
+    stop()
+    rejectAbort(signal.reason)
+  }
+  signal.throwIfAborted()
+  // A browser may suspend its output device before delivering onended.
+  void interrupted.catch(() => {})
+  signal.addEventListener('abort', abort, { once: true })
   try {
     if (speech instanceof ReadableStream) {
       for await (const pcm of frames(speech)) {
@@ -79,9 +90,9 @@ export async function playSpeech(ctx: AudioContext, speech: Speech, signal: Abor
       if (!buffer.length || !buffer.getChannelData(0).some(v => v !== 0)) throw Error('Áudio vazio')
       queue(buffer)
     }
-    await last
+    await Promise.race([last, interrupted])
   } finally {
-    signal.removeEventListener('abort', stop)
+    signal.removeEventListener('abort', abort)
     stop()
   }
 }

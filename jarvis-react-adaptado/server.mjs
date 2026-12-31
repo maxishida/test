@@ -12,6 +12,7 @@
 // sem registro, responde 503 e o PWA usa a voz do navegador PT-BR nomeada na tela — nunca
 // outra voz do VoiceStudio.
 import * as studio from './studio.mjs'
+import { segments } from './segments.mjs'
 import { WebSocketServer } from 'ws'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
@@ -310,7 +311,21 @@ if (/^[a-f0-9]{64}$/i.test(process.env.JARVIS_WORKER_PUBLIC || '')) {
 let activeUntil = 0
 let voiceJob = null
 function gpuReady() { return socketWorker?.readyState===1 || Date.now() < activeUntil }
-function speakOnGpu(text, res, stream) {
+async function speakOnGpu(text, res, stream) {
+  const parts = []
+  const socket = socketWorker
+  let samples = 0
+  for (const phrase of segments(text)) {
+    if (res.destroyed || !gpuReady() || socketWorker !== socket) throw Error('Sessão encerrada')
+    const pcm = await speakPart(phrase, res, stream, samples)
+    samples += pcm.length/2
+    if (!stream) parts.push(pcm)
+  }
+  if (!stream) return wavFromPcm(Buffer.concat(parts),24000)
+  res.end(JSON.stringify({type:'done',samples})+'\n')
+  return null
+}
+function speakPart(text, res, stream, priorSamples) {
   if (voiceJob) throw new Error('GPU ocupada')
   return new Promise((resolve,reject)=>{
     const id=randomUUID()
@@ -335,11 +350,12 @@ function speakOnGpu(text, res, stream) {
       if (!pcm) {
         activeUntil=0
         reject(new Error('GPU sem áudio confirmado'))
-      } else if (stream) {
-        if (!res.headersSent) publish(pcm)
-        res.end(JSON.stringify({type:'done',samples:pcm.length/2})+'\n')
-        resolve(null)
-      } else resolve(wavFromPcm(pcm,24000))
+      } else if (priorSamples*2+pcm.length>5900000) {
+        reject(new Error('Áudio muito longo'))
+      } else {
+        if (!socket) publish(pcm)
+        resolve(pcm)
+      }
     }
     voiceJob={id,text,finish,publish,sent:false}
     res.once('close',cancel)
@@ -611,4 +627,12 @@ server.on('upgrade',(req,socket,head)=>{
   })
 })
 
-server.listen(PORT, '0.0.0.0', () => console.log(`Jarvis CEO dashboard on ${PORT}`))
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`Jarvis CEO dashboard on ${PORT}`)
+  if (studio.enabled && process.env.VOICE_CHECK_ON_START === '1') {
+    void studio.status(65000).then(state => console.log(JSON.stringify({
+      event:'studio_connect', authenticated:state.authenticated === true,
+      gpu:state.jarvis === true, detail:state.detail, ms:state.ms,
+    })))
+  }
+})

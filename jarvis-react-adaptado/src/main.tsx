@@ -54,7 +54,8 @@ function App() {
         setJarvisOn(status.jarvis === true)
         const reason = String(status.detail || '')
         const hint = /login (401|403)/.test(reason) ? 'chave do painel sem autorização'
-          : /503/.test(reason) ? 'aguardando conexão da GPU'
+          : /503|GPU offline/.test(reason) ? 'aguardando conexão da GPU'
+          : /gateway/.test(reason) ? 'sem conexão com o VoiceStudio'
           : /perfil/.test(reason) ? 'perfil de voz não confirmado'
           : 'estúdio indisponível'
         setVoice(status.jarvis === true ? 'Jarvis PT ativo · VoiceStudio' : 'Voz do navegador PT-BR · ' + hint)
@@ -74,7 +75,8 @@ function App() {
     window.addEventListener('caju:heard', refreshVoice)
     document.addEventListener('visibilitychange', refreshVoice)
     const onState = (e: Event) => {
-      setListening(Boolean((e as CustomEvent).detail))
+      micActive.current = Boolean((e as CustomEvent).detail)
+      setListening(micActive.current)
       if ((e as CustomEvent).detail) setMicError('')
     }
     const onMicError = (e: Event) => setMicError(String((e as CustomEvent).detail ?? ''))
@@ -98,24 +100,26 @@ function App() {
 
   const speaker = useRef<import('./jarvis/Jarvis').JarvisHandle>(null)
   const awaiting = useRef(new Map<string, string>())
-  const refreshId = useRef(0)
+  const fetching = useRef(false)
+  const micActive = useRef(false)
   const loadRecados = async () => {
-    const seq = ++refreshId.current
+    if (fetching.current) return
+    fetching.current = true
     try {
-      const r = await fetch('/api/caju/messages')
+      const r = await fetch('/api/caju/messages',{signal:AbortSignal.timeout(10000),cache:'no-store'})
       if (!r.ok) return
       const d = (await r.json()) as { messages: Recado[]; responses: Resposta[] }
-      if (seq !== refreshId.current) return
       for (const reply of d.responses) {
         if (!reply.respondeA || !awaiting.current.has(reply.respondeA)) continue
         const spoken = awaiting.current.get(reply.respondeA) === 'voz'
+        if (spoken && (document.hidden || micActive.current)) continue
         awaiting.current.delete(reply.respondeA)
         setSentNote('Caju: ' + reply.texto.slice(0, 150))
-        if (spoken && !document.hidden && !listening) speaker.current?.say(reply.texto)
+        if (spoken) speaker.current?.say(reply.texto)
       }
       setRecados(d.messages)
       setRespostas([...SYNC_RESPOSTAS, ...d.responses])
-    } catch { /* fila indisponível: mantém o que já está na tela */ }
+    } catch { /* mantém os recados no painel */ } finally { fetching.current = false }
   }
   useEffect(() => {
     const poll = () => {

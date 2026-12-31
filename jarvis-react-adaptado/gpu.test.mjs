@@ -48,5 +48,25 @@ test('GPU polling requires the pinned key, consumes a request once and returns i
   const wav=Buffer.from(await (await response).arrayBuffer())
   assert.equal(wav.toString('ascii',0,4),'RIFF')
   assert.deepEqual(wav.subarray(44),pcm)
+  // The V15 polling implementation rejects any job longer than 500 characters.
+  const sentence = 'a'.repeat(480)+'. '+'b'.repeat(468)
+  const playback=fetch(origin+'/api/voice',{method:'POST',
+    headers:{...auth,accept:'application/x-ndjson'},body:JSON.stringify({text:sentence})})
+  for (const [index,phrase] of sentence.split(' ').entries()){
+    let segment
+    for (let i=0; i<30 && !segment; i++){
+      await pause(12)
+      segment=(await (await call(make(poll))).json()).job
+    }
+    assert.equal(segment.text,phrase)
+    const next={...result,id:segment.id,pcm:Buffer.alloc(7200,index+1).toString('base64')}
+    assert.equal((await call(make(next))).status,200)
+  }
+  const stream=await playback
+  const frames=(await stream.text()).trim().split('\n').map(line=>JSON.parse(line))
+  assert.equal(frames.length,3)
+  assert.equal(Buffer.from(frames[0].pcm,'base64')[0],1)
+  assert.equal(Buffer.from(frames[1].pcm,'base64')[0],2)
+  assert.deepEqual(frames[2],{type:'done',samples:7200})
   assert.equal((await call(make({op:'offline'}))).status,200)
 })

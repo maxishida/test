@@ -54,3 +54,15 @@ test('rejects truncated streams',async()=>{
   await assert.rejects(work,/incompleto/)
   assert(nodes[0].stopped)
 })
+
+test('abort finishes even when the audio device stops delivering onended', async()=>{
+  const {ctx,nodes,stream,send,end}=fixture()
+  const controller=new AbortController()
+  const work=playSpeech(ctx,stream,controller.signal,()=>{})
+  send(audio+audio+done)
+  end()
+  await new Promise(r=>setImmediate(r))
+  controller.abort()
+  await assert.rejects(work,{name:'AbortError'})
+  assert(nodes.every(n=>n.stopped))
+})
