@@ -4,8 +4,9 @@ import './index.css'
 import { Jarvis } from './jarvis'
 import { services, transcribe } from './services'
 import { SYNC } from './jarvis/data'
+import { routeVoice, readLogs, type Agent, type Entry } from './routing'
 
-interface Recado { id: string; em: string; via?: string; texto: string; status?: string }
+interface Recado { destino?: Agent; id: string; em: string; via?: string; texto: string; status?: string }
 interface Resposta { respondeA?: string; id?: string; em: string; de?: string; texto: string }
 const SYNC_RESPOSTAS = ((SYNC as unknown as { respostasCaju?: Resposta[] }).respostasCaju ?? []) as Resposta[]
 
@@ -32,6 +33,8 @@ function App() {
   const [recados, setRecados] = useState<Recado[]>([])
   const [respostas, setRespostas] = useState<Resposta[]>(SYNC_RESPOSTAS)
   const [sentNote, setSentNote] = useState('')
+  const [recipient, setRecipient] = useState<Agent>('Caju')
+  const [activity, setActivity] = useState<Entry[]>([])
   const [draft, setDraft] = useState('')
 
   useEffect(() => {
@@ -89,9 +92,22 @@ function App() {
       setSentNote('')
     }
     window.addEventListener('caju:interrupt', interrupt)
-    const onHeard = (e: Event) => {
+    const onHeard = async (e: Event) => {
       setMicError('')
-      void sendRecado(String((e as CustomEvent).detail ?? ''), 'voz')
+      const route = routeVoice(String((e as CustomEvent).detail ?? ''))
+      if (route.kind === 'invalid') return setMicError('Diga um destinatário e uma tarefa de até 500 caracteres.')
+      if (route.kind === 'task') return sendRecado(route.text, 'voz', route.agent)
+      const generation = turn.current
+      const entries = await fetch('/api/agents/logs', { cache:'no-store', signal:AbortSignal.timeout(3000) })
+        .then(async r => r.ok ? await r.json() as Entry[] : null).catch(() => null)
+      if (!active || generation !== turn.current || document.hidden) return
+      const events = [
+        ['receita', 'Receita realizada de ' + SYNC.receita.iene + ' ienes e ' + SYNC.receita.reais + ' reais'],
+        ['bloqueio', SYNC.bloqueio.fala], ...SYNC.eventos,
+      ]
+      const answer = readLogs(route.text, entries ?? [], events, SYNC.coletadoEm, entries !== null)
+      setSentNote(answer.slice(0, 150))
+      speaker.current?.say(answer)
     }
     window.addEventListener('caju:listening', onState)
     window.addEventListener('caju:mic-error', onMicError)
@@ -121,15 +137,16 @@ function App() {
     try {
       const r = await fetch('/api/caju/messages',{signal:AbortSignal.timeout(10000),cache:'no-store'})
       if (!r.ok) return
-      const d = (await r.json()) as { messages: Recado[]; responses: Resposta[] }
+      const d = (await r.json()) as { messages: Recado[]; responses: Resposta[]; logs?: Entry[] }
       for (const reply of d.responses) {
         if (!reply.respondeA || !awaiting.current.has(reply.respondeA)) continue
         const spoken = awaiting.current.get(reply.respondeA) === 'voz'
         if (spoken && (document.hidden || micActive.current)) continue
         awaiting.current.delete(reply.respondeA)
-        setSentNote('Caju: ' + reply.texto.slice(0, 150))
+        setSentNote((reply.de ?? 'Caju') + ': ' + reply.texto.slice(0, 150))
         if (spoken) speaker.current?.say(reply.texto)
       }
+      setActivity(d.logs ?? [])
       setRecados(d.messages)
       setRespostas([...SYNC_RESPOSTAS, ...d.responses])
     } catch { /* mantém os recados no painel */ } finally { fetching.current = false }
@@ -146,7 +163,7 @@ function App() {
     }
   }, [recadosOpen, listening])
 
-  const sendRecado = async (text: string, via: 'voz' | 'texto') => {
+  const sendRecado = async (text: string, via: 'voz' | 'texto', destino: Agent) => {
     const texto = text.trim()
     if (!texto) return
     const generation = turn.current
@@ -155,7 +172,7 @@ function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: AbortSignal.timeout(30000),
-        body: JSON.stringify({ text: texto, via }),
+        body: JSON.stringify({ text: texto, via, destino }),
       })
       if (!r.ok) throw new Error(String(r.status))
       const data = await r.json()
@@ -164,12 +181,16 @@ function App() {
       window.setTimeout(() => {
         if (awaiting.current.delete(data.message.id)) setSentNote('Ainda sem resposta. Confira os recados mais tarde.')
       }, 300000)
-      setSentNote('Recado na fila. Aguardando o Caju…')
+      setSentNote('Na fila de ' + destino + ' · aguardando resposta…')
       void loadRecados()
     } catch {
       if (via === 'voz' && generation !== turn.current) return
-      setSentNote('Não consegui enviar o recado pro Caju agora. Tenta de novo.')
+      setSentNote(destino + ' indisponível. Não foi possível confirmar o envio.')
     }
+  }
+  const replay = (text: string) => {
+    window.dispatchEvent(new Event('caju:interrupt'))
+    speaker.current?.say(text)
   }
   const openKey = async () => {
     setKeyOpen(true)
@@ -215,7 +236,7 @@ function App() {
               void loadRecados()
             }}
           >
-            recados pro Caju
+            recados e logs
           </button>
         </p>
         {micError && (
@@ -241,47 +262,58 @@ function App() {
             {sentNote}
           </p>
         )}
-        <p className="caju-hint">Fala com o Jarvis que é falar com o Caju — diga “atualizar”, “receita”, “GTA” ou “ambientes”</p>
-        <p className="caju-credit">Jarvis CEO · dados 28/12/2026 · conceito: iayushch/jarvis-ai-react</p>
+        <p className="caju-hint">Diga “ler logs do Codex” ou “ler logs do Muse”. Para enviar uma tarefa, comece por “Caju” ou “Dot”.</p>
+        <p className="caju-credit">Jarvis CEO · dados {SYNC.coletadoEm} · conceito: iayushch/jarvis-ai-react</p>
       </div>
 
       {recadosOpen && (
-        <div className="caju-keysheet" role="dialog" aria-modal="true" aria-label="Recados pro Caju">
+        <div className="caju-keysheet" role="dialog" aria-modal="true" aria-label="Recados e logs">
           <div className="caju-keycard">
             <button type="button" className="caju-keyclose" aria-label="Fechar" onClick={() => setRecadosOpen(false)}>
               ×
             </button>
-            <h2>Recados pro Caju</h2>
+            <h2>Recados e logs</h2>
             <p>
-              Envie por texto ou voz. As respostas aparecem aqui automaticamente enquanto o painel está aberto.
+              Escolha o destino para enviar por texto. Por voz, diga o nome antes da tarefa. Os recados e registros desta sessão expiram se o servidor reiniciar.
             </p>
             <div className="caju-thread">
+              {activity.slice().reverse().map(log => (
+                <p key={log.id} className="caju-msg caju-msg--caju">
+                  <b>{log.de} · registro</b> <span>{new Date(log.em).toLocaleString('pt-BR',{timeZone:'Asia/Tokyo'})}</span>
+                  <br />{log.texto}
+                  <button type="button" className="caju-keylink" disabled={listening} onClick={() => replay(log.texto)}>Ouvir</button>
+                </p>
+              ))}
               {respostas.map((r, i) => (
                 <p key={r.id ?? `sync-${i}`} className="caju-msg caju-msg--caju">
-                  <b>Caju</b> <span>{r.em.slice(0, 10)}</span>
+                  <b>{r.de ?? 'Caju'}</b> <span>{r.em.slice(0, 10)}</span>
                   <br />
                   {r.texto}
-                  <button type="button" className="caju-keylink" disabled={listening} onClick={() => { window.dispatchEvent(new Event('caju:interrupt')); speaker.current?.say(r.texto) }}>Ouvir</button>
+                  <button type="button" className="caju-keylink" disabled={listening} onClick={() => replay(r.texto)}>Ouvir</button>
                 </p>
               ))}
               {recados.length === 0 && <p className="caju-keynote">Nenhum recado na fila ainda. Toca Falar e fala comigo.</p>}
               {recados.map((m) => (
                 <p key={m.id} className="caju-msg caju-msg--max">
-                  <b>Max</b> <span>{m.em.slice(0, 16).replace('T', ' ')} · {m.via} · {m.status}</span>
+                  <b>Max → {m.destino ?? 'Caju'}</b> <span>{m.em.slice(0, 16).replace('T', ' ')} · {m.via} · {m.status}</span>
                   <br />
                   {m.texto}
                 </p>
               ))}
             </div>
             <div className="caju-draft">
+              <select aria-label="Destino" className="caju-copy" value={recipient} onChange={e => setRecipient(e.target.value as Agent)}>
+                <option>Caju</option>
+                <option>Dot</option>
+              </select>
               <input
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="Escrever recado pro Caju…"
+                placeholder={'Recado para ' + recipient}
                 maxLength={500}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && draft.trim()) {
-                    void sendRecado(draft, 'texto')
+                    void sendRecado(draft, 'texto', recipient)
                     setDraft('')
                   }
                 }}
@@ -291,7 +323,7 @@ function App() {
                 className="caju-copy"
                 onClick={() => {
                   if (!draft.trim()) return
-                  void sendRecado(draft, 'texto')
+                  void sendRecado(draft, 'texto', recipient)
                   setDraft('')
                 }}
               >

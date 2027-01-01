@@ -19,7 +19,7 @@ try:
     navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream
     window.SpeechRecognition = class {
       start() {
-        this.onresult({results:[[{transcript:'Jarvis atualizar receita'}]]})
+        this.onresult({results:[Object.assign([{transcript:window.phrase || 'Caju, atualizar receita'}],{isFinal:true})]})
         this.onend()
         this.onend()
       }
@@ -33,10 +33,13 @@ try:
   def api(route):
    path=route.request.url.split(origin)[-1]
    if path=='/api/voice/status':return route.fulfill(json={'jarvis':not offline,'detail':'GPU offline'})
+   if path=='/api/agents/logs':
+    return route.fulfill(json=[dict(de='Codex',texto='Dot, mensagem citada no log.',em='2027-01-01T01:00:00Z',id='l')])
    if path=='/api/caju/messages':
     if route.request.method=='POST':
      questions.append(route.request.post_data_json)
      return route.fulfill(json={'message':{'id':'q'}})
+    if len(questions)>1:return route.fulfill(json={'messages':[],'responses':[]})
     return route.fulfill(json={'messages':[],'responses':[{'id':'x','em':'2026-12-31','de':'Caju','texto':'Teste local privado','respondeA':'q'}]})
    if path=='/api/voice':
     speech.append(route.request.post_data_json['text'])
@@ -48,7 +51,7 @@ try:
   page.route('**/*',api)
   page.set_default_timeout(30000)
   assert page.goto(origin+'/').ok
-  page.get_by_text('recados pro Caju',exact=True).click()
+  page.get_by_text('recados e logs',exact=True).click()
   page.get_by_text('Teste local privado',exact=False).first.wait_for()
   page.get_by_role('button',name='Ouvir',exact=True).last.evaluate('(button)=>button.click()')
   page.wait_for_function('stats.nonzero>0',polling=100)
@@ -65,16 +68,25 @@ try:
   page.locator('.caju-sent').filter(has_text='Caju: Teste local privado').first.wait_for()
   page.locator('.caju-voice').filter(has_text='somente texto').wait_for()
   page.wait_for_timeout(1800)
-  assert questions==[{'text':'Jarvis atualizar receita','via':'voz'}],questions
+  assert questions==[{'text':'atualizar receita','via':'voz','destino':'Caju'}],questions
   assert speech==['Teste local privado'],speech
   offline=False
   before=page.evaluate('stats.nonzero')
   page.evaluate("window.dispatchEvent(new Event('focus'))")
   page.locator('.caju-voice').filter(has_text='Jarvis PT ativo').wait_for()
-  page.get_by_text('recados pro Caju',exact=True).click()
+  page.get_by_text('recados e logs',exact=True).click()
   page.get_by_role('button',name='Ouvir',exact=True).last.click()
   page.wait_for_function('before => stats.nonzero > before',arg=before,polling=100)
   assert speech==['Teste local privado']*2
+  page.get_by_role('button',name='Fechar').click()
+  page.evaluate("window.phrase='Jarvis, leia os logs do Codex'")
+  page.get_by_role('button',name='Falar com o Jarvis').click()
+  page.locator('.caju-sent').filter(has_text='mensagem citada no log').wait_for()
+  assert len(questions)==1
+  page.evaluate("window.phrase='Dot, revise os testes'")
+  page.get_by_role('button',name='Falar com o Jarvis').click()
+  page.locator('.caju-sent').filter(has_text='fila de Dot').wait_for()
+  assert questions[1:]==[{'text':'revise os testes','via':'voz','destino':'Dot'}]
   assert page.evaluate('nativeCalls')==0
   assert not errors,errors
   print('Chromium: PCM, interrupt, one Caju turn, offline text, zero native calls OK')
