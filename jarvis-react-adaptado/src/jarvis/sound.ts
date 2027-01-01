@@ -48,14 +48,28 @@ export class Sounds {
     this.controller = new AbortController()
     return this.controller.signal
   }
+  meter?: () => number
   async speak(source: Speech, signal: AbortSignal, first: () => void) {
     const context = this.audio()
     if (!context || this.muted) throw Error('Áudio desativado')
-    await playSpeech(context, source, signal, first)
+    const analyser = context.createAnalyser()
+    analyser.fftSize = 512
+    const wave = new Float32Array(analyser.fftSize)
+    const meter = () => {
+      analyser.getFloatTimeDomainData(wave)
+      return Math.min(1, Math.sqrt(wave.reduce((sum, v) => sum + v*v, 0) / wave.length) * 7)
+    }
+    analyser.connect(context.destination)
+    this.meter = meter
+    try {
+      return await playSpeech(context, source, signal, first, analyser)
+    } finally {
+      analyser.disconnect()
+      if (this.meter === meter) this.meter = undefined
+    }
   }
   hush() {
     this.controller?.abort()
-    if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel()
   }
   music(on: boolean) {
     const ctx = this.audio()

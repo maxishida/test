@@ -44,10 +44,10 @@ export interface AssistantOptions {
   onRollback?: () => Promise<boolean | void> | boolean | void
   /** Answer anything the assistant does not know itself, for example with a language model. */
   onAsk?: (question: string) => Promise<string>
-  /** Text to speech: return the sentence as audio (a Blob, or the address of a file). Without it the browser's voice is used. */
+  /** Sem áudio, a resposta continua visível. */
   onSpeak?: (text: string, signal?: AbortSignal) => Promise<import('./playback').Speech>
   /** Speech to text: gets what the microphone heard, returns the words. Without it the browser's own recognition is used. */
-  onTranscribe?: (audio: Blob) => Promise<string>
+  onTranscribe?: (audio: Blob, signal?: AbortSignal) => Promise<string>
 }
 
 const CANCELLED = Symbol('cancelled')
@@ -220,7 +220,7 @@ export class Assistant {
       this.cancel()
       this.sounds.hush()
       this.voice = null
-      this.set({ phase: this.view.phase === 'standby' ? 'standby' : 'listening' })
+      this.set({ caption: null, phase: this.view.phase === 'standby' ? 'standby' : 'listening' })
     } else if (this.view.phase === 'listening') this.set({ phase: 'ready' })
   }
   /** Fold everything back into the core. */
@@ -255,7 +255,7 @@ export class Assistant {
   }
 
   // ── the script ──────────────────────────────────────────────────────────────────────────────────────────────
-  private async unfold() {
+  private async unfold(animate = true) {
     this.sounds.effect('open')
     this.set({ phase: 'thinking', open: true })
     this.to({ listen: 0 }, 0.4)
@@ -263,7 +263,7 @@ export class Assistant {
     const ring = this.core.rings[DEPLOY]
     // the fault is there from the first second, long before it is mentioned
     gsap.to(ring, { whole: this.view.deploy === 'ok' ? 1 : 0.62, duration: 0.5, delay: 1.15, ease: 'power2.in' })
-    await this.think(1.15)
+    if (animate) await this.think(1.15)
   }
   private async briefing() {
     await this.read(`Bom dia, Max. Resumo da empresa, dados sincronizados de ${SYNC.coletadoEm}.`)
@@ -454,53 +454,41 @@ export class Assistant {
     this.voice = null
     this.set({ caption: { who, words: text.split(/\s+/).map((t) => ({ text: t, at: 0, end: 0 })), n: (this.view.caption?.n ?? 0) + 1 } })
   }
-  /** Read out a sentence there is no sound file of: with `onSpeak`, or else with the browser's own voice. */
   private async read(text: string) {
     const { onSpeak } = this.options
     const signal = this.sounds.begin()
     const started = performance.now()
     const report = (detail: string) => window.dispatchEvent(new CustomEvent('caju:playback', { detail }))
-    let at = 0
-    const words: Word[] = text.split(/\s+/).map((t) => {
-      const start = at
-      at += 0.12 + t.length * 0.052 + (/[.,!?]$/.test(t) ? 0.22 : 0)
-      return { text: t, at: start, end: at - 0.04 }
-    })
-    // no loudness to follow: the core moves with the syllables that are due
-    const beat = Array.from({ length: Math.ceil(at * 60) }, (_, i) => Math.round((0.45 + 0.45 * Math.sin(i * 0.42) * Math.sin(i * 0.11)) * 35).toString(36)).join('')
-    this.set({ phase: 'speaking', caption: { who: 'jarvis', words, n: (this.view.caption?.n ?? 0) + 1 } })
-    this.voice = { line: { src: '', who: 'jarvis', seconds: at, words, level: beat, high: beat }, at: this.now, cues: [], ran: 0 }
-    if (onSpeak && !this.sounds.muted) {
-      let played = false
-      try {
-        const audio = await this.guard(onSpeak(text, signal))
-        signal.throwIfAborted()
-        await this.guard(this.sounds.speak(audio, signal, () => {
-          played = true
-          report('Jarvis PT · VoiceStudio · início em ' + Math.round(performance.now() - started) + ' ms')
-        }))
-        return
-      } catch (err) {
-        if (signal.aborted || err === CANCELLED) throw CANCELLED
-        if (played) {
-          report('VoiceStudio · reprodução interrompida')
-          return
-        }
-      }
+    this.quote('jarvis', text)
+    this.spoken = Infinity
+    this.set({ phase: 'thinking' })
+    let played = false
+    try {
+      if (!onSpeak || this.sounds.muted) return
+      const audio = await this.guard(onSpeak(text, signal))
+      signal.throwIfAborted()
+      const headersMs = Math.round(performance.now() - started)
+      const metrics = await this.guard(this.sounds.speak(audio, signal, () => {
+        played = true
+        this.set({ phase: 'speaking' })
+        report('Jarvis PT · VoiceStudio · início em ' + Math.round(performance.now() - started) + ' ms')
+      }))
+      if (metrics) console.info('panel_pcm', {
+        ...metrics, firstPcmMs: headersMs + metrics.firstPcmMs,
+        transferMs: headersMs + metrics.transferMs, totalMs: Math.round(performance.now() - started),
+      })
+    } catch (err) {
+      if (signal.aborted || err === CANCELLED) throw CANCELLED
+      const reason = played ? 'reprodução interrompida' : err instanceof Error ? err.message : 'áudio indisponível'
+      report('VoiceStudio · somente texto · ' + reason)
+    } finally {
+      if (!signal.aborted) this.set({ phase: 'ready' })
     }
-    if (!this.sounds.muted && typeof speechSynthesis !== 'undefined') {
-      report('Voz do navegador PT-BR · fallback')
-      const u = new SpeechSynthesisUtterance(text)
-      u.lang = 'pt-BR'
-      speechSynthesis.cancel()
-      speechSynthesis.speak(u)
-    }
-    await this.wait(at + 0.3)
   }
   /** Say one sentence of your own. */
   tellYou(text: string) {
     this.script(async () => {
-      if (!this.view.open) await this.unfold()
+      if (!this.view.open) await this.guard(this.unfold(false))
       await this.read(text)
       if (this.view.choices.length) this.set({ phase: 'asking' })
       else await this.settle()
@@ -533,7 +521,6 @@ export class Assistant {
   private script(body: () => Promise<void>) {
     this.cancel()
     this.sounds.hush()
-    if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel()
     if (this.view.deploy === 'rolling') this.set({ deploy: 'failed', step: -1 })
     this.to({ think: 0, listen: 0 }, 0.3)
     body().catch((e) => {
@@ -581,6 +568,7 @@ export class Assistant {
         this.spoken = Infinity
       }
     }
+    if (this.sounds.meter) level = high = this.sounds.meter()
     if (this.mic) level = high = this.mic()
     const c = this.core
     c.level += (level - c.level) * (level > c.level ? 0.5 : 0.18)

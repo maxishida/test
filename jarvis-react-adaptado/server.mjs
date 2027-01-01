@@ -9,8 +9,8 @@
 // gerada só em memória neste processo (muda a cada restart — registrar a pública de novo).
 // Só a chave PÚBLICA é exposta, atrás do gate, em /api/voice/key, para o Max registrar no
 // VoiceStudio. Perfil exigido exato: "Jarvis PT - teste 5s" / da278cfe. Sem GPU, sem perfil ou
-// sem registro, responde 503 e o PWA usa a voz do navegador PT-BR nomeada na tela — nunca
-// outra voz do VoiceStudio.
+// sem registro, o painel mantém a resposta em texto.
+import { fileURLToPath } from 'node:url'
 import * as studio from './studio.mjs'
 import { segments } from './segments.mjs'
 import { WebSocketServer } from 'ws'
@@ -22,7 +22,7 @@ import { createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sig
 const PORT = Number(process.env.PORT ?? 8787)
 const USER = process.env.DASHBOARD_USER ?? 'max'
 const PASS = process.env.DASHBOARD_PASSWORD ?? ''
-const ROOT = new URL('./dist/', import.meta.url).pathname
+const ROOT = fileURLToPath(new URL('./dist/', import.meta.url))
 const STUDIO = 'https://caju-voice-studio-86029.onrender.com'
 const VOICE_NAME = 'Jarvis PT - teste 5s'
 const VOICE_ID = 'da278cfe'
@@ -242,8 +242,7 @@ async function voiceStatus() {
   } catch (e) {
     body = {
       jarvis: false,
-      voice: 'navegador PT-BR',
-      fallback: 'Jarvis PT offline: registrar a chave pública do dashboard no VoiceStudio e ligar a GPU Kaggle',
+      voice: null,
       detail: /^(mcp |MCP |login |challenge |perfil )/.test(e.message) ? e.message : e.name,
     }
   }
@@ -467,24 +466,25 @@ const server=createServer(async (req, res) => {
     try { return json(res,200,await studio.transcribe(req)) }
     catch { return json(res,503,{error:'STT indisponível'}) }
   }
-  if (url.pathname === '/api/voice/status' && req.method === 'GET') return json(res, 200, gpuReady() ? {jarvis:true,voice:VOICE_NAME,device:'cuda',source:'kaggle',fallback:null} : studio.enabled ? await studio.status() : await voiceStatus())
+  if (url.pathname === '/api/voice/status' && req.method === 'GET') return json(res, 200, studio.enabled ? await studio.status() : gpuReady() ? {jarvis:true,voice:VOICE_NAME,device:'cuda',source:'kaggle',fallback:null} : {jarvis:false, detail:'VoiceStudio não configurado'})
   if (url.pathname === '/api/voice' && req.method === 'POST') {
     const now = Date.now()
     while (recentVoice.length && recentVoice[0] <= now-60000) recentVoice.shift()
-    if (recentVoice.length >= 20) return json(res,429,{fallback:true,error:'limite de voz'})
+    if (recentVoice.length >= 20) return json(res,429,{error:'limite de voz'})
     recentVoice.push(now)
     let raw = ''
     req.setEncoding('utf8')
     for await (const chunk of req) {
       raw += chunk
-      if (raw.length > 4096) return json(res, 413, { fallback: true, error: 'texto grande demais' })
+      if (raw.length > 4096) return json(res, 413, { error: 'texto grande demais' })
     }
     let text = ''
     try { text = String(JSON.parse(raw).text ?? '').trim() } catch { /* cai no 400 abaixo */ }
-    if (!text || text.length > 1000) return json(res, 400, { fallback: true, error: 'texto inválido (1-1000 caracteres)' })
+    if (!text || text.length > 1000) return json(res, 400, { error: 'texto inválido (1-1000 caracteres)' })
     try {
       const stream = req.headers.accept === 'application/x-ndjson'
-      if (!gpuReady() && studio.enabled) return await studio.relay(res,text,stream)
+      if (studio.enabled) return await studio.relay(res,text,stream)
+      if (stream && !gpuReady()) throw Error('VoiceStudio não configurado')
       const wav = gpuReady() ? await speakOnGpu(text,res,stream) : await jarvisSpeak(text)
       if (!wav) return
       return res.writeHead(200, { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' }).end(wav)
@@ -493,10 +493,8 @@ const server=createServer(async (req, res) => {
       studioSession = null
       statusCache = null
       return json(res, 503, {
-        fallback: true,
-        voice: 'navegador PT-BR',
-        error: 'Jarvis PT indisponível: registrar chave pública no VoiceStudio e ligar GPU Kaggle',
-        detail: String(e?.message ?? e).slice(0, 120),
+        error: 'VoiceStudio indisponível',
+        detail: e instanceof studio.Unavailable ? e.message : 'síntese indisponível',
       })
     }
   }
@@ -641,7 +639,7 @@ server.on('upgrade',(req,socket,head)=>{
 })
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Jarvis CEO dashboard on ${PORT}`)
+  console.log(`Jarvis CEO dashboard on ${server.address().port}`)
   if (studio.enabled && process.env.VOICE_CHECK_ON_START === '1') {
     void studio.status(65000).then(state => console.log(JSON.stringify({
       event:'studio_connect', authenticated:state.authenticated === true,

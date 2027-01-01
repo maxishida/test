@@ -92,8 +92,6 @@ Want a Jarvis built for your own use case? DM [@starloom.in](https://instagram.c
 
 Adaptado com autorização do Max a partir deste repositório original de
 **iayushch/jarvis-ai-react** (crédito mantido; fork via integração GitHub retornou 403).
-Mudanças: dados da empresa datados de 28/12/2026, comandos e voz do navegador em
-PT-BR, barra de comandos por toque mobile-first, LLM/TTS/STT externos desligados
-(sem chave), servidor próprio servindo o build atrás de gate `DASHBOARD_PASSWORD`
+Mudanças: dados da empresa datados de 28/12/2026, comandos em PT-BR, voz via VoiceStudio, barra de comandos por toque mobile-first, servidor próprio servindo o build atrás de gate `DASHBOARD_PASSWORD`
 (definida só no Environment da Render). Painel de leitura: nenhuma ação automática
 de compra, publicação ou rollback.

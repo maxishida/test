@@ -205,13 +205,22 @@ function Command() {
   const [text, setText] = useState('')
   const [open, setOpen] = useState(false)
   const session = useRef<{ stop: () => void } | null>(null)
-  useEffect(() => () => session.current?.stop(), [])
+  const current = useRef<AbortController | null>(null)
+  useEffect(() => () => {
+    current.current?.abort()
+    session.current?.stop()
+  }, [])
   useEffect(() => {
     window.dispatchEvent(new CustomEvent('caju:listening', { detail: open }))
   }, [open])
   /** Open the microphone: its level drives the core, its words end up in the line, the last ones are sent. */
   const listen = async () => {
     if (session.current) return session.current.stop()
+    current.current?.abort()
+    const turn = new AbortController()
+    current.current = turn
+    const { signal } = turn
+    window.dispatchEvent(new Event('caju:interrupt'))
     a.listenTo(() => 0)
     a.listenTo(null)
     a.sounds.unlock()
@@ -229,6 +238,7 @@ function Command() {
         new CustomEvent('caju:mic-error', { detail: 'Microfone bloqueado: permite o microfone no navegador e toca Falar de novo.' }),
       )
     }
+    if (signal.aborted) return stream.getTracks().forEach(t => t.stop())
     const audio = new AudioContext()
     const meter = audio.createAnalyser()
     meter.fftSize = 512
@@ -239,7 +249,10 @@ function Command() {
       return Math.min(1, Math.sqrt(wave.reduce((s, v) => s + v * v, 0) / wave.length) * 7)
     }
     a.listenTo(level)
+    let closed = false
     const close = () => {
+      if (closed) return
+      closed = true
       session.current = null
       setOpen(false)
       stream?.getTracks().forEach((t) => t.stop())
@@ -262,14 +275,13 @@ function Command() {
       tape.onstop = () => {
         window.clearInterval(watch)
         close()
-        if (!spoke) return
-        onTranscribe(new Blob(parts, { type: tape.mimeType })).then(
+        if (!spoke || signal.aborted) return
+        onTranscribe(new Blob(parts, { type: tape.mimeType }), signal).then(
           (words) => {
-            if (!words.trim()) return
+            if (signal.aborted || !words.trim()) return
             window.dispatchEvent(new CustomEvent('caju:heard', { detail: words.trim() }))
-            a.hear(words.trim())
           },
-          () => a.tellYou('Não consegui ouvir. Tenta de novo.'),
+          () => !signal.aborted && window.dispatchEvent(new CustomEvent('caju:mic-error', { detail: 'VoiceStudio sem transcrição. Tenta de novo.' })),
         )
       }
       session.current = { stop: () => tape.state !== 'inactive' && tape.stop() }
@@ -287,6 +299,8 @@ function Command() {
       setText(heard)
     }
     r.onerror = (e) => {
+      if (closed || signal.aborted) return
+      heard = ''
       if (e.error && e.error !== 'aborted')
         window.dispatchEvent(
           new CustomEvent('caju:mic-error', {
@@ -298,13 +312,10 @@ function Command() {
         )
     }
     r.onend = () => {
+      if (closed) return
       close()
-      if (heard.trim()) {
-        // Ponte Caju↔Jarvis (Max 29/12): falar com o Jarvis é falar com o Caju —
-        // a transcrição também vira recado na fila do servidor (main.tsx posta).
+      if (!signal.aborted && heard.trim())
         window.dispatchEvent(new CustomEvent('caju:heard', { detail: heard.trim() }))
-        a.hear(heard.trim())
-      }
     }
     session.current = r
     setOpen(true)
