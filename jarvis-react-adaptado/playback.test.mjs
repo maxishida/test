@@ -66,3 +66,12 @@ test('abort finishes even when the audio device stops delivering onended', async
   await assert.rejects(work,{name:'AbortError'})
   assert(nodes.every(n=>n.stopped))
 })
+
+test('cancel releases a stalled PCM reader before any audio arrives', async()=>{
+  const {ctx,stream}=fixture()
+  const ctrl=new AbortController()
+  const playing=playSpeech(ctx,stream,ctrl.signal,()=>assert.fail('unexpected audio'))
+  ctrl.abort()
+  await assert.rejects(playing,{name:'AbortError'})
+  assert.equal(stream.locked,false)
+})
