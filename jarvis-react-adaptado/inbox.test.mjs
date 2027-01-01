@@ -6,14 +6,14 @@ import assert from 'node:assert/strict'
 
 test('fila autenticada, isolamento, replay e resposta idempotente',async t=>{
   const {publicKey,privateKey}=generateKeyPairSync('ed25519')
-  const port=String(30000+Math.floor(Math.random()*20000))
+
   const password=randomUUID()
   const app=spawn(process.execPath,['server.mjs'],{cwd:new URL('.',import.meta.url),env:{
-    DASHBOARD_PASSWORD:password,PORT:port,
+    DASHBOARD_PASSWORD:password,PORT:'0',
     CAJU_INBOX_PUBLIC:publicKey.export({format:'der',type:'spki'}).toString('base64')
   }})
   t.after(()=>app.kill())
-  await once(app.stdout,'data')
+  const port=Number((await once(app.stdout,'data'))[0].toString().trim().split(' ').at(-1))
   const call=(path,options)=>fetch('http://127.0.0.1:'+port+'/api/caju/'+path,options)
   const request=(body='',offset=0)=>{
     const method=body?'POST':'GET', time=String(Math.floor(Date.now()/1000)+offset), nonce=randomUUID()

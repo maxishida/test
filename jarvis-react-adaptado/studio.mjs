@@ -1,4 +1,5 @@
 // Optional, server-only VoiceStudio transport. Never forward browser credentials.
+import { setTimeout as delay } from 'node:timers/promises'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 
@@ -16,11 +17,28 @@ async function call(path, body, signal, accept = 'application/json') {
     body: body ? JSON.stringify(body) : undefined,
   })
 }
-export async function status(timeout = 10000) {
+export class Unavailable extends Error {}
+
+// Retry only read-only probes. A lost POST may already have reached the GPU.
+export async function status(timeout = 65000, parent = new AbortController().signal) {
+  const signal = AbortSignal.any([parent, AbortSignal.timeout(timeout)])
   const start = performance.now()
-  const offline = detail => ({jarvis:false, detail, fallback:true, ms:Math.round(performance.now()-start)})
+  let result
+  for (const wait of [0, 500, 1000, 2000, 4000, 8000, 12000, 16000, 18000]) {
+    if (wait) {
+      try { await delay(wait, undefined, {signal}) } catch { break }
+    }
+    result = await probe(AbortSignal.any([signal, AbortSignal.timeout(12000)]))
+    if (!/^gateway (502|503|504|indisponível)$/.test(result.detail ?? '')) break
+  }
+  return {...result, ms:Math.round(performance.now()-start)}
+}
+
+async function probe(signal) {
+  const start = performance.now()
+  const offline = detail => ({jarvis:false, detail, ms:Math.round(performance.now()-start)})
   try {
-    const res = await call('/v1/status', null, AbortSignal.timeout(timeout))
+    const res = await call('/v1/status', null, signal)
     if (!res.ok) {
       await res.body?.cancel()
       return offline([401,403].includes(res.status) ? 'login '+res.status : 'gateway '+res.status)
@@ -31,14 +49,24 @@ export async function status(timeout = 10000) {
     if (data.connected === true && data.jarvis === true && data.device === 'cuda' && data.source === 'kaggle' &&
         data.profile_id === 'da278cfe' && data.voice === 'Jarvis PT - teste 5s') {
       return {jarvis:true,voice:data.voice,source:'kaggle',device:'cuda',fallback:null,
-        stt:data.stt === true,authenticated:true,ms:Math.round(performance.now()-start)}
+        busy:data.busy === true,stt:data.stt === true,authenticated:true,ms:Math.round(performance.now()-start)}
     }
     return offline('perfil ausente')
   } catch { return offline('gateway indisponível') }
 }
 export async function relay(res, text, stream) {
   const controller = new AbortController()
-  res.once('close', () => controller.abort())
+  res.once('close', () => { if (!res.writableFinished) controller.abort() })
+  let state = await status(65000, controller.signal)
+  // An aborted previous stream may still be releasing the worker.
+  for (const ms of [120, 300, 650]) {
+    if (!state.busy) break
+    await delay(ms, undefined, {signal:controller.signal})
+    state = await status(2000, controller.signal)
+  }
+  if (state.busy) throw new Unavailable('GPU ocupada')
+  controller.signal.throwIfAborted()
+  if (!state.jarvis) throw new Unavailable(state.detail)
   const accept = stream ? 'application/x-ndjson' : 'audio/wav'
   const upstream = await call('/v1/speech', { text, profile_id:'da278cfe', language:'pt' },
     AbortSignal.any([controller.signal,AbortSignal.timeout(90000)]), accept)
@@ -48,7 +76,7 @@ export async function relay(res, text, stream) {
     throw Error('VoiceStudio indisponível')
   }
   res.writeHead(200, {'Content-Type':accept,'Cache-Control':'no-store','X-Accel-Buffering':'no'})
-  await pipeline(Readable.fromWeb(upstream.body), res)
+  await pipeline(Readable.fromWeb(upstream.body), res, {signal:controller.signal})
 }
 export async function transcribe(req) {
   const parts = []

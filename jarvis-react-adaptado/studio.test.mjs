@@ -26,3 +26,37 @@ test('health distinguishes valid authentication from GPU readiness and never for
   assert(request.mock.calls.every(c=>c.arguments[1].redirect==='error' &&
     c.arguments[1].headers.Authorization==='Bearer '+key))
 })
+
+test('retry a 502 probe, stream incrementally and post only once',async t=>{
+  process.env.VOICE_STUDIO_URL='https://gateway.invalid'
+  process.env.VOICE_STUDIO_KEY=randomUUID()
+  const {relay}=await import('./studio.mjs')
+  const {PassThrough}=await import('node:stream')
+  const ready={connected:true,device:'cuda',source:'kaggle',jarvis:true,voice:'Jarvis PT - teste 5s',profile_id:'da278cfe'}
+  let probes=0, posts=0
+  const res=new PassThrough()
+  res.writeHead=()=>{}
+  let received=''
+  res.on('data',data=>received+=data)
+  let finish
+  const first='{"type":"audio","pcm":"AQD//w=="}\n'
+  t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    if(url.endsWith('/status')) return ++probes===1 ? new Response('',{status:502}) : Response.json(ready)
+    posts++
+    assert.deepEqual(JSON.parse(opts.body),{text:'teste',profile_id:'da278cfe',language:'pt'})
+    return new Response(new ReadableStream({start(c){
+      c.enqueue(Buffer.from(first))
+      finish=()=>{c.enqueue(Buffer.from('{"type":"done","samples":2}\n')); c.close()}
+    }}),{headers:{'Content-Type':'application/x-ndjson','X-Voice-Profile':'da278cfe'}})
+  })
+  const chunk=new Promise(resolve=>res.once('data',resolve))
+  const work=relay(res,'teste',true)
+  await Promise.race([chunk,work])
+  assert.equal(received,first)
+  finish()
+  await work
+  assert.equal(probes,2)
+  ready.device='cpu'
+  await assert.rejects(relay(new PassThrough(),'teste',true),/perfil/)
+  assert.equal(posts,1)
+})

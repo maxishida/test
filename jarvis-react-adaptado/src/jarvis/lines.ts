@@ -1,6 +1,6 @@
 
 /**
- * Adaptado: linhas gravadas removidas (publicação só texto); a fala é a voz PT-BR do navegador. Words with their exact times (seconds), so the
+ * Adaptado: linhas gravadas removidas (publicação só texto); voz via VoiceStudio. Words with their exact times (seconds), so the
  * screen can react on the word, and the loudness of the voice 60 times a second (`level`, and `high` for the sharp
  * sounds) as one base-36 digit per step. Replace the files and the times to give the assistant your own voice.
  */

@@ -17,14 +17,11 @@ interface VoiceKey {
   passo: string
 }
 
-/** Só voz (Max, 28–29/12): núcleo limpo, um microfone centralizado embaixo,
- *  status em linha própria e registro da chave pública com instrução na tela.
- *  Falar funciona com a voz do navegador mesmo sem o Jarvis PT registrado;
- *  Jarvis PT só entra com chave registrada no VoiceStudio + GPU pronta. */
 function App() {
   const [voice, setVoice] = useState('Voz: conferindo Jarvis PT…')
   const [jarvisOn, setJarvisOn] = useState(false)
   const [studioMic, setStudioMic] = useState(false)
+  const turn = useRef(0)
   const [listening, setListening] = useState(false)
   const [micError, setMicError] = useState('')
   const [keyOpen, setKeyOpen] = useState(false)
@@ -51,23 +48,27 @@ function App() {
         const status = await response.json()
         if (!active) return
         setStudioMic(status.stt === true)
-        setJarvisOn(status.jarvis === true)
+        setJarvisOn(status.jarvis === true || status.authenticated === true)
         const reason = String(status.detail || '')
         const hint = /login (401|403)/.test(reason) ? 'chave do painel sem autorização'
-          : /503|GPU offline/.test(reason) ? 'aguardando conexão da GPU'
-          : /gateway/.test(reason) ? 'sem conexão com o VoiceStudio'
+          : /GPU offline/.test(reason) ? 'aguardando conexão da GPU'
+          : /gateway|503/.test(reason) ? 'sem conexão com o VoiceStudio'
           : /perfil/.test(reason) ? 'perfil de voz não confirmado'
           : 'estúdio indisponível'
-        setVoice(status.jarvis === true ? 'Jarvis PT ativo · VoiceStudio' : 'Voz do navegador PT-BR · ' + hint)
+        setVoice(status.jarvis === true ? 'Jarvis PT ativo · VoiceStudio' : 'VoiceStudio · somente texto · ' + hint)
       } catch {
         if (active) {
           setStudioMic(false)
           setJarvisOn(false)
-          setVoice('Voz do navegador PT-BR · estúdio indisponível')
+          setVoice('VoiceStudio · somente texto · estúdio indisponível')
         }
       } finally { checking = false }
     }
-    const onPlayback = (e: Event) => setVoice(String((e as CustomEvent).detail))
+    const onPlayback = (e: Event) => {
+      const detail = String((e as CustomEvent).detail)
+      setVoice(detail)
+      if (detail.includes('GPU desconectada')) void refreshVoice()
+    }
     window.addEventListener('caju:playback', onPlayback)
     const checkTimer = window.setInterval(refreshVoice, 30000)
     void refreshVoice()
@@ -80,13 +81,25 @@ function App() {
       if ((e as CustomEvent).detail) setMicError('')
     }
     const onMicError = (e: Event) => setMicError(String((e as CustomEvent).detail ?? ''))
-    const onHeard = (e: Event) => void sendRecado(String((e as CustomEvent).detail ?? ''), 'voz')
+    const interrupt = () => {
+      turn.current++
+      for (const [id, via] of awaiting.current) {
+        if (via === 'voz') awaiting.current.delete(id)
+      }
+      setSentNote('')
+    }
+    window.addEventListener('caju:interrupt', interrupt)
+    const onHeard = (e: Event) => {
+      setMicError('')
+      void sendRecado(String((e as CustomEvent).detail ?? ''), 'voz')
+    }
     window.addEventListener('caju:listening', onState)
     window.addEventListener('caju:mic-error', onMicError)
     window.addEventListener('caju:heard', onHeard)
     return () => {
       active = false
       clearInterval(checkTimer)
+      window.removeEventListener('caju:interrupt', interrupt)
       window.removeEventListener('caju:playback', onPlayback)
       window.removeEventListener("focus", refreshVoice)
       window.removeEventListener("caju:heard", refreshVoice)
@@ -136,14 +149,17 @@ function App() {
   const sendRecado = async (text: string, via: 'voz' | 'texto') => {
     const texto = text.trim()
     if (!texto) return
+    const generation = turn.current
     try {
       const r = await fetch('/api/caju/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(30000),
         body: JSON.stringify({ text: texto, via }),
       })
       if (!r.ok) throw new Error(String(r.status))
       const data = await r.json()
+      if (via === 'voz' && generation !== turn.current) return
       awaiting.current.set(data.message.id, via)
       window.setTimeout(() => {
         if (awaiting.current.delete(data.message.id)) setSentNote('Ainda sem resposta. Confira os recados mais tarde.')
@@ -151,6 +167,7 @@ function App() {
       setSentNote('Recado na fila. Aguardando o Caju…')
       void loadRecados()
     } catch {
+      if (via === 'voz' && generation !== turn.current) return
       setSentNote('Não consegui enviar o recado pro Caju agora. Tenta de novo.')
     }
   }
@@ -177,7 +194,7 @@ function App() {
 
   return (
     <>
-      <Jarvis ref={speaker} onAsk={async () => ''} onTranscribe={studioMic ? transcribe : undefined} look="violet" {...services} />
+      <Jarvis ref={speaker} onTranscribe={studioMic ? transcribe : undefined} look="violet" {...services} />
       <div className="caju-voicebar">
         <p className="caju-voice" role="status">
           {voice}
@@ -244,7 +261,7 @@ function App() {
                   <b>Caju</b> <span>{r.em.slice(0, 10)}</span>
                   <br />
                   {r.texto}
-                  <button type="button" className="caju-keylink" onClick={() => speaker.current?.say(r.texto)}>Ouvir</button>
+                  <button type="button" className="caju-keylink" disabled={listening} onClick={() => { window.dispatchEvent(new Event('caju:interrupt')); speaker.current?.say(r.texto) }}>Ouvir</button>
                 </p>
               ))}
               {recados.length === 0 && <p className="caju-keynote">Nenhum recado na fila ainda. Toca Falar e fala comigo.</p>}
@@ -296,8 +313,7 @@ function App() {
             <p>
               Para o Jarvis PT falar aqui: <b>1)</b> copia a chave pública abaixo; <b>2)</b> registra ela no
               VoiceStudio como agente do dashboard; <b>3)</b> liga a GPU Kaggle e confirma o perfil{' '}
-              <b>{key?.profile ?? 'Jarvis PT - teste 5s / da278cfe'}</b>. Enquanto isso, o botão Falar já
-              funciona com a voz do navegador PT-BR.
+              <b>{key?.profile ?? 'Jarvis PT - teste 5s / da278cfe'}</b>. Enquanto isso, as respostas aparecem em texto.
             </p>
             {keyError && <p className="caju-mic-error">{keyError}</p>}
             {!key && !keyError && <p>Buscando a chave…</p>}

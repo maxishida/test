@@ -7,13 +7,13 @@ import {setTimeout as pause} from 'node:timers/promises'
 
 test('GPU polling requires the pinned key, consumes a request once and returns its PCM',async t=>{
   const {privateKey,publicKey}=generateKeyPairSync('ed25519')
-  const port=String(42000+Math.floor(Math.random()*13000)),pass=randomUUID()
+  const pass=randomUUID()
   const app=spawn(process.execPath,['server.mjs'],{cwd:new URL('.',import.meta.url),env:{
-    DASHBOARD_PASSWORD:pass, PORT:port,
+    DASHBOARD_PASSWORD:pass, PORT:'0',
     JARVIS_WORKER_PUBLIC:publicKey.export({format:'der',type:'spki'}).subarray(-32).toString('hex')
   }})
   t.after(()=>app.kill())
-  await once(app.stdout,'data')
+  const port=Number((await once(app.stdout,'data'))[0].toString().trim().split(' ').at(-1))
   const origin='http://127.0.0.1:'+port,path='/api/gpu/voice'
   const auth={authorization:'Basic '+Buffer.from('max:'+pass).toString('base64')}
   const make=(msg,key=privateKey)=>{
