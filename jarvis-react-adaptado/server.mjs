@@ -11,6 +11,7 @@
 // VoiceStudio. Perfil exigido exato: "Jarvis PT - teste 5s" / da278cfe. Sem GPU, sem perfil ou
 // sem registro, o painel mantém a resposta em texto.
 import { fileURLToPath } from 'node:url'
+import { dotEnabled, logs, messagesMcp } from './messages.mjs'
 import * as studio from './studio.mjs'
 import { segments } from './segments.mjs'
 import { WebSocketServer } from 'ws'
@@ -255,17 +256,22 @@ const json = (res, code, obj) =>
 
 const recentVoice = []
 
-// ── ponte Caju↔Jarvis (Max 29/12): falar com o Jarvis é falar com o Caju ────
-// Fila de recados gated: POST comando de voz transcrito/texto, GET lista fila
-// + respostas. Resposta do Caju entra na sincronização (rotina CEO lê a fila,
-// responde e publica em sync-data.json) — NÃO é chat instantâneo nem API de
-// terceiro, sem chave externa. Fila em memória do serviço: restart limpa o que
-// ainda não foi sincronizado. Leitura/resposta pela rotina CEO: header
-// x-caju-token igual à variável CAJU_BRIDGE_TOKEN (definida pelo Max na
-// Render + cofre seguro do Caju; nunca repo/chat/log). Sem a variável, só o
-// gate do dashboard acessa a fila.
-const cajuQueue = []
-const cajuResponses = []
+// Caju keeps its signed inbox. Dot is isolated by its own MCP identity.
+// Pending messages, replies and live activity are scoped to this process.
+const queue = []
+const responses = []
+const pending = actor => queue.filter(m => m.destino === actor && m.status === 'na-fila')
+function reply(actor, id, text) {
+  const parent = queue.find(m => m.id === id && m.destino === actor)
+  if (!parent) return null
+  const previous = responses.find(r => r.respondeA === id)
+  if (previous) return previous
+  const response = {id:randomUUID(), em:new Date().toISOString(), de:actor, texto:text, respondeA:id}
+  responses.push(response)
+  parent.status = 'respondido'
+  if (actor === 'Caju' && !pending(actor).length) revision = null
+  return response
+}
 const bridgeTokenOk = (req) => {
   const want = process.env.CAJU_BRIDGE_TOKEN ?? ''
   const got = String(req.headers['x-caju-token'] ?? '')
@@ -426,13 +432,15 @@ const server=createServer(async (req, res) => {
       .end(
         '<meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#070312;color:#f4efff;font-family:system-ui;padding:24px"><h1>Caju CEO</h1><p>Defina a variável <b>DASHBOARD_PASSWORD</b> no painel da Render (Environment) e faça redeploy para liberar o acesso.</p></body>',
       )
+  if (url.pathname === '/mcp/messages') return messagesMcp(req,res,pending,reply)
   if (req.url === '/api/gpu/voice' && req.method === 'POST') return workerRequest(req,res)
   if (inboxKey && req.url === '/api/caju/signal' && req.method === 'GET')
     return json(res, 200, {revision})
   const isBridge = url.pathname.startsWith('/api/caju/')
   const token = isBridge && bridgeTokenOk(req)
-  if (req.url === '/api/caju/messages' && req.method === 'GET' && signed(req, ''))
-    return json(res, 200, {messages:cajuQueue.filter(m=>m.status==='na-fila'),responses:[]})
+  if (req.url === '/api/caju/messages' && req.method === 'GET' && (token || signed(req, '')))
+    return json(res, 200, {messages:pending('Caju'),responses:[]})
+  if (token && !(req.url === '/api/caju/responses' && req.method === 'POST')) return json(res,403,{error:'operação restrita'})
   const signatureCandidate = req.url === '/api/caju/responses' && req.method === 'POST' &&
     inboxKey && req.headers['x-caju-signature']
   const auth = req.headers.authorization ?? ''
@@ -441,6 +449,8 @@ const server=createServer(async (req, res) => {
     : []
   if (!token && !signatureCandidate && (!user || !eq(user, USER) || !eq(pass ?? '', PASS)))
     return res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Caju CEO", charset="UTF-8"' }).end('Acesso restrito')
+
+  if (req.url === '/api/agents/logs' && req.method === 'GET') return json(res,200,logs)
 
   // ── voz Jarvis PT, tudo atrás do gate ─────────────────────────────────────
   if (url.pathname === '/api/voice/key' && req.method === 'GET') {
@@ -500,7 +510,7 @@ const server=createServer(async (req, res) => {
   }
 
   if (url.pathname === '/api/caju/messages' && req.method === 'GET')
-    return json(res, 200, { messages: cajuQueue, responses: cajuResponses, nota: 'Resposta do Caju entra na sincronização (rotina CEO), não é chat instantâneo.' })
+    return json(res, 200, { messages:queue, responses, logs, dotEnabled })
   if (url.pathname === '/api/caju/messages' && req.method === 'POST') {
     let raw = ''
     req.setEncoding('utf8')
@@ -512,11 +522,21 @@ const server=createServer(async (req, res) => {
     try { body = JSON.parse(raw) } catch { /* cai no 400 */ }
     const text = String(body?.text ?? '').trim()
     if (!text || text.length > 500) return json(res, 400, { error: 'recado inválido (1-500 caracteres)' })
-    const msg = { id: randomUUID(), em: new Date().toISOString(), via: body.via === 'texto' ? 'texto' : 'voz', texto: text, status: 'na-fila' }
-    revision = randomUUID()
-    cajuQueue.push(msg)
-    if (cajuQueue.length > 100) cajuQueue.splice(0, cajuQueue.length - 100)
-    return json(res, 201, { ok: true, message: msg, nota: 'Recado enviado pro Caju. A resposta entra na sincronização, não é chat instantâneo.' })
+    const destino = body.destino ?? 'Caju'
+    if (!['Caju','Dot'].includes(destino)) return json(res,400,{error:'destino inválido'})
+    if (destino === 'Dot' && !dotEnabled) return json(res,503,{error:'Dot sem conexão configurada'})
+    if (queue.length >= 100) {
+      const idx = queue.findIndex(m => m.status === 'respondido')
+      if (idx < 0) return json(res,429,{error:'fila cheia'})
+      const [old] = queue.splice(idx,1)
+      const replyIndex = responses.findIndex(r => r.respondeA === old.id)
+      if (replyIndex >= 0) responses.splice(replyIndex,1)
+    }
+    const msg = { id: randomUUID(), em: new Date().toISOString(), destino,
+      via: body.via === 'texto' ? 'texto' : 'voz', texto: text, status: 'na-fila' }
+    if (destino === 'Caju') revision = randomUUID()
+    queue.push(msg)
+    return json(res, 201, { ok:true, message:msg })
   }
   if (url.pathname === '/api/caju/responses' && req.method === 'POST') {
     let raw = ''
@@ -528,18 +548,12 @@ const server=createServer(async (req, res) => {
     if (!token && !signed(req, raw)) return json(res,403,{error:'assinatura inválida'})
     let body
     try { body = JSON.parse(raw) } catch { return json(res,400,{error:'JSON inválido'}) }
-    const parent = cajuQueue.find(m => m.id === body?.respondeA)
-    if (!parent) return json(res,404,{error:'recado não encontrado'})
-    const previous = cajuResponses.find(r=>r.respondeA===parent.id)
-    if (previous) return json(res,200,{ok:true,response:previous})
-    const text = typeof body.text === 'string' ? body.text.trim() : ''
-    if (!text || text.length > 1000) return json(res, 400, { error: 'resposta inválida (1-1000 caracteres)' })
-    const resp = { id: randomUUID(), em: new Date().toISOString(), de: 'Caju', texto: text, respondeA: body.respondeA ?? null }
-    cajuResponses.push(resp)
-    parent.status = 'respondido'
-    if (cajuResponses.length > 100) cajuResponses.shift()
-    if (!cajuQueue.some(m=>m.status==='na-fila')) revision = null
-    return json(res, 201, { ok: true, response: resp })
+    const text = typeof body?.text === 'string' ? body.text.trim() : ''
+    if (!text || text.length > 1000) return json(res,400,{error:'resposta inválida'})
+    const previous = responses.some(r => r.respondeA === body.respondeA)
+    const response = reply('Caju',body.respondeA,text)
+    if (!response) return json(res,404,{error:'recado não encontrado'})
+    return json(res,previous ? 200 : 201,{ok:true,response})
   }
 
   const rel = url.pathname === '/' ? 'index.html' : normalize(url.pathname).replace(/^\/+/, '')
