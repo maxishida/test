@@ -11,6 +11,8 @@
 // VoiceStudio. Perfil exigido exato: "Jarvis PT - teste 5s" / da278cfe. Sem GPU, sem perfil ou
 // sem registro, responde 503 e o PWA usa a voz do navegador PT-BR nomeada na tela — nunca
 // outra voz do VoiceStudio.
+import * as studio from './studio.mjs'
+import { segments } from './segments.mjs'
 import { WebSocketServer } from 'ws'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
@@ -252,7 +254,7 @@ async function voiceStatus() {
 const json = (res, code, obj) =>
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify(obj))
 
-let lastVoiceAt = 0
+const recentVoice = []
 
 // ── ponte Caju↔Jarvis (Max 29/12): falar com o Jarvis é falar com o Caju ────
 // Fila de recados gated: POST comando de voz transcrito/texto, GET lista fila
@@ -306,26 +308,65 @@ if (/^[a-f0-9]{64}$/i.test(process.env.JARVIS_WORKER_PUBLIC || '')) {
   workerKey = createPublicKey({format:'der', type:'spki',
     key:Buffer.from('302a300506032b6570032100'+process.env.JARVIS_WORKER_PUBLIC,'hex')})
 }
+// V15 cannot cancel local inference. Acknowledge only the late result of a
+// cancelled, already dispatched poll so its raise_for_status() loop stays alive.
+const discardedPolls = new Map()
 let activeUntil = 0
 let voiceJob = null
 function gpuReady() { return socketWorker?.readyState===1 || Date.now() < activeUntil }
-function speakOnGpu(text, res) {
+async function speakOnGpu(text, res, stream) {
+  const parts = []
+  const socket = socketWorker
+  let samples = 0
+  for (const phrase of segments(text)) {
+    if (res.destroyed || !gpuReady() || socketWorker !== socket) throw Error('Sessão encerrada')
+    const pcm = await speakPart(phrase, res, stream, samples)
+    samples += pcm.length/2
+    if (!stream) parts.push(pcm)
+  }
+  if (!stream) return wavFromPcm(Buffer.concat(parts),24000)
+  res.end(JSON.stringify({type:'done',samples})+'\n')
+  return null
+}
+function speakPart(text, res, stream, priorSamples) {
   if (voiceJob) throw new Error('GPU ocupada')
   return new Promise((resolve,reject)=>{
     const id=randomUUID()
-    const cancel=()=>finish(null)
+    const requested = performance.now()
+    function publish(pcm) {
+      if (!stream || res.destroyed) return
+      if (!res.headersSent) {
+        console.log(JSON.stringify({event:'voice_first_pcm', ms:Math.round(performance.now()-requested)}))
+        res.writeHead(200, {'Content-Type':'application/x-ndjson','Cache-Control':'no-store','X-Accel-Buffering':'no'})
+      }
+      res.write(JSON.stringify({type:'audio',pcm:pcm.toString('base64')})+'\n')
+    }
+    const cancel=()=>{
+      if (voiceJob?.id===id && voiceJob.sent && !voiceJob.socket) {
+        for (const [key,expiry] of discardedPolls) if (expiry<=Date.now()) discardedPolls.delete(key)
+        discardedPolls.set(id,Date.now()+95000)
+      }
+      finish(null)
+    }
     const timer=setTimeout(cancel,90000)
     function finish(pcm) {
       if (voiceJob?.id!==id) return
       clearTimeout(timer)
       res.off('close',cancel)
+      const socket=voiceJob.socket
       voiceJob=null
+      if (!pcm && socket?.readyState===1) socket.send(JSON.stringify({id,close:true}))
       if (!pcm) {
         activeUntil=0
         reject(new Error('GPU sem áudio confirmado'))
-      } else resolve(wavFromPcm(pcm,24000))
+      } else if (priorSamples*2+pcm.length>5900000) {
+        reject(new Error('Áudio muito longo'))
+      } else {
+        if (!socket) publish(pcm)
+        resolve(pcm)
+      }
     }
-    voiceJob={id,text,finish,sent:false}
+    voiceJob={id,text,finish,publish,sent:false}
     res.once('close',cancel)
     if (socketWorker?.readyState===1) {
       Object.assign(voiceJob,{socket:socketWorker,sent:true,chunks:[],bytes:0,started:false})
@@ -347,6 +388,10 @@ async function workerRequest(req,res) {
     if (!signed(req,raw,workerKey,'JARVIS-GPU-1')) return json(res,403,{error:'auth'})
     const msg=JSON.parse(raw)
     if (msg?.profile!==VOICE_ID || msg.name!==VOICE_NAME) return json(res,409,{error:'profile'})
+    if (msg.op==='result' && discardedPolls.get(msg.id)>Date.now()) {
+      discardedPolls.delete(msg.id)
+      return json(res,200,{discarded:true})
+    }
     if (voiceJob?.socket) return json(res,409,{error:"busy"})
     if (msg.op==='offline') {
       activeUntil=0
@@ -415,10 +460,19 @@ const server=createServer(async (req, res) => {
         )
     return json(res, 200, info)
   }
-  if (url.pathname === '/api/voice/status' && req.method === 'GET') return json(res, 200, gpuReady() ? {jarvis:true,voice:VOICE_NAME,device:'cuda',source:'kaggle',fallback:null} : await voiceStatus())
+  if (url.pathname === '/api/voice/transcribe' && req.method === 'POST') {
+    if (!studio.enabled || gpuReady()) return json(res,503,{error:'STT indisponível'})
+    if (!/^audio\/(webm|ogg|mp4|wav)(;|$)/i.test(req.headers['content-type'] || ''))
+      return json(res,415,{error:'audio'})
+    try { return json(res,200,await studio.transcribe(req)) }
+    catch { return json(res,503,{error:'STT indisponível'}) }
+  }
+  if (url.pathname === '/api/voice/status' && req.method === 'GET') return json(res, 200, gpuReady() ? {jarvis:true,voice:VOICE_NAME,device:'cuda',source:'kaggle',fallback:null} : studio.enabled ? await studio.status() : await voiceStatus())
   if (url.pathname === '/api/voice' && req.method === 'POST') {
-    if (Date.now() - lastVoiceAt < 3000) return json(res, 429, { fallback: true, error: 'espera 3s entre falas' })
-    lastVoiceAt = Date.now()
+    const now = Date.now()
+    while (recentVoice.length && recentVoice[0] <= now-60000) recentVoice.shift()
+    if (recentVoice.length >= 20) return json(res,429,{fallback:true,error:'limite de voz'})
+    recentVoice.push(now)
     let raw = ''
     req.setEncoding('utf8')
     for await (const chunk of req) {
@@ -427,11 +481,15 @@ const server=createServer(async (req, res) => {
     }
     let text = ''
     try { text = String(JSON.parse(raw).text ?? '').trim() } catch { /* cai no 400 abaixo */ }
-    if (!text || text.length > 500) return json(res, 400, { fallback: true, error: 'texto inválido (1-500 caracteres)' })
+    if (!text || text.length > 1000) return json(res, 400, { fallback: true, error: 'texto inválido (1-1000 caracteres)' })
     try {
-      const wav = gpuReady() ? await speakOnGpu(text,res) : await jarvisSpeak(text)
+      const stream = req.headers.accept === 'application/x-ndjson'
+      if (!gpuReady() && studio.enabled) return await studio.relay(res,text,stream)
+      const wav = gpuReady() ? await speakOnGpu(text,res,stream) : await jarvisSpeak(text)
+      if (!wav) return
       return res.writeHead(200, { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' }).end(wav)
     } catch (e) {
+      if (res.headersSent || res.destroyed) return res.destroy()
       studioSession = null
       statusCache = null
       return json(res, 503, {
@@ -554,6 +612,11 @@ server.on('upgrade',(req,socket,head)=>{
                 job.chunks.length>=4096 || chunk.toString('base64')!==packet.audio)
               return job.finish(null)
             job.chunks.push(chunk)
+            if (job.audible) job.publish(chunk)
+            else if (chunk.some(n=>n!==0)) {
+              job.audible=true
+              for (const part of job.chunks) job.publish(part)
+            }
           } else {
             const event=JSON.parse(packet.data)
             if (event.type==='ready') return
@@ -577,4 +640,12 @@ server.on('upgrade',(req,socket,head)=>{
   })
 })
 
-server.listen(PORT, '0.0.0.0', () => console.log(`Jarvis CEO dashboard on ${PORT}`))
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`Jarvis CEO dashboard on ${PORT}`)
+  if (studio.enabled && process.env.VOICE_CHECK_ON_START === '1') {
+    void studio.status(65000).then(state => console.log(JSON.stringify({
+      event:'studio_connect', authenticated:state.authenticated === true,
+      gpu:state.jarvis === true, detail:state.detail, ms:state.ms,
+    })))
+  }
+})

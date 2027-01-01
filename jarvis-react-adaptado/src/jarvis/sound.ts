@@ -1,8 +1,5 @@
-/**
- * Efeitos e cama sonora sintetizados via WebAudio (sem arquivos .mp3 nesta adaptação:
- * a publicação no GitHub é só texto). A fala do Jarvis é a voz PT-BR do navegador
- * (speechSynthesis em assistant.ts); Jarvis PT via VoiceStudio entra quando a GPU estiver ativa.
- */
+import { playSpeech, type Speech } from './playback'
+
 export type Effect = 'alert' | 'click' | 'lock' | 'open' | 'shift'
 
 const TONES: Record<Effect, [number, number, number]> = {
@@ -44,10 +41,20 @@ export class Sounds {
     osc.start()
     osc.stop(ctx.currentTime + seconds)
   }
-  speak(_url: string) {
-    // Linhas gravadas removidas; quem fala é speechSynthesis pt-BR.
+  unlock() { this.audio() }
+  private controller?: AbortController
+  begin() {
+    this.hush()
+    this.controller = new AbortController()
+    return this.controller.signal
+  }
+  async speak(source: Speech, signal: AbortSignal, first: () => void) {
+    const context = this.audio()
+    if (!context || this.muted) throw Error('Áudio desativado')
+    await playSpeech(context, source, signal, first)
   }
   hush() {
+    this.controller?.abort()
     if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel()
   }
   music(on: boolean) {
@@ -72,16 +79,4 @@ export class Sounds {
     this.hush()
     this.music(false)
   }
-}
-
-/** Compatível com o original: resolve a duração de um áudio (0: desconhecida). */
-export function loadSound(source: Blob | string) {
-  const url = typeof source === 'string' ? source : URL.createObjectURL(source)
-  return new Promise<{ url: string; seconds: number }>((done, fail) => {
-    if (!url) return done({ url, seconds: 0 })
-    const audio = new Audio()
-    audio.onloadedmetadata = () => done({ url, seconds: Number.isFinite(audio.duration) ? audio.duration : 0 })
-    audio.onerror = () => fail(new Error('This sound cannot be played.'))
-    audio.src = url
-  })
 }

@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import { Jarvis } from './jarvis'
-import { services } from './services'
+import { services, transcribe } from './services'
 import { SYNC } from './jarvis/data'
 
 interface Recado { id: string; em: string; via?: string; texto: string; status?: string }
@@ -24,6 +24,7 @@ interface VoiceKey {
 function App() {
   const [voice, setVoice] = useState('Voz: conferindo Jarvis PT…')
   const [jarvisOn, setJarvisOn] = useState(false)
+  const [studioMic, setStudioMic] = useState(false)
   const [listening, setListening] = useState(false)
   const [micError, setMicError] = useState('')
   const [keyOpen, setKeyOpen] = useState(false)
@@ -49,26 +50,33 @@ function App() {
         if (!response.ok) throw new Error()
         const status = await response.json()
         if (!active) return
+        setStudioMic(status.stt === true)
         setJarvisOn(status.jarvis === true)
         const reason = String(status.detail || '')
         const hint = /login (401|403)/.test(reason) ? 'chave do painel sem autorização'
-          : /503/.test(reason) ? 'aguardando conexão da GPU'
+          : /503|GPU offline/.test(reason) ? 'aguardando conexão da GPU'
+          : /gateway/.test(reason) ? 'sem conexão com o VoiceStudio'
           : /perfil/.test(reason) ? 'perfil de voz não confirmado'
           : 'estúdio indisponível'
         setVoice(status.jarvis === true ? 'Jarvis PT ativo · VoiceStudio' : 'Voz do navegador PT-BR · ' + hint)
       } catch {
         if (active) {
+          setStudioMic(false)
           setJarvisOn(false)
           setVoice('Voz do navegador PT-BR · estúdio indisponível')
         }
       } finally { checking = false }
     }
+    const onPlayback = (e: Event) => setVoice(String((e as CustomEvent).detail))
+    window.addEventListener('caju:playback', onPlayback)
+    const checkTimer = window.setInterval(refreshVoice, 30000)
     void refreshVoice()
     window.addEventListener('focus', refreshVoice)
     window.addEventListener('caju:heard', refreshVoice)
     document.addEventListener('visibilitychange', refreshVoice)
     const onState = (e: Event) => {
-      setListening(Boolean((e as CustomEvent).detail))
+      micActive.current = Boolean((e as CustomEvent).detail)
+      setListening(micActive.current)
       if ((e as CustomEvent).detail) setMicError('')
     }
     const onMicError = (e: Event) => setMicError(String((e as CustomEvent).detail ?? ''))
@@ -78,6 +86,8 @@ function App() {
     window.addEventListener('caju:heard', onHeard)
     return () => {
       active = false
+      clearInterval(checkTimer)
+      window.removeEventListener('caju:playback', onPlayback)
       window.removeEventListener("focus", refreshVoice)
       window.removeEventListener("caju:heard", refreshVoice)
       document.removeEventListener("visibilitychange", refreshVoice)
@@ -90,30 +100,32 @@ function App() {
 
   const speaker = useRef<import('./jarvis/Jarvis').JarvisHandle>(null)
   const awaiting = useRef(new Map<string, string>())
-  const refreshId = useRef(0)
+  const fetching = useRef(false)
+  const micActive = useRef(false)
   const loadRecados = async () => {
-    const seq = ++refreshId.current
+    if (fetching.current) return
+    fetching.current = true
     try {
-      const r = await fetch('/api/caju/messages')
+      const r = await fetch('/api/caju/messages',{signal:AbortSignal.timeout(10000),cache:'no-store'})
       if (!r.ok) return
       const d = (await r.json()) as { messages: Recado[]; responses: Resposta[] }
-      if (seq !== refreshId.current) return
       for (const reply of d.responses) {
         if (!reply.respondeA || !awaiting.current.has(reply.respondeA)) continue
         const spoken = awaiting.current.get(reply.respondeA) === 'voz'
+        if (spoken && (document.hidden || micActive.current)) continue
         awaiting.current.delete(reply.respondeA)
         setSentNote('Caju: ' + reply.texto.slice(0, 150))
-        if (spoken && !document.hidden && !listening) speaker.current?.say(reply.texto)
+        if (spoken) speaker.current?.say(reply.texto)
       }
       setRecados(d.messages)
       setRespostas([...SYNC_RESPOSTAS, ...d.responses])
-    } catch { /* fila indisponível: mantém o que já está na tela */ }
+    } catch { /* mantém os recados no painel */ } finally { fetching.current = false }
   }
   useEffect(() => {
     const poll = () => {
       if (!document.hidden && (recadosOpen || awaiting.current.size)) void loadRecados()
     }
-    const timer = window.setInterval(poll, 7000)
+    const timer = window.setInterval(poll, 1500)
     document.addEventListener('visibilitychange', poll)
     return () => {
       window.clearInterval(timer)
@@ -165,7 +177,7 @@ function App() {
 
   return (
     <>
-      <Jarvis ref={speaker} onAsk={async () => 'Vou aguardar a resposta do Caju.'} look="violet" {...services} />
+      <Jarvis ref={speaker} onAsk={async () => ''} onTranscribe={studioMic ? transcribe : undefined} look="violet" {...services} />
       <div className="caju-voicebar">
         <p className="caju-voice" role="status">
           {voice}

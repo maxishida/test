@@ -4,7 +4,7 @@ import type { ShapeName } from './core/shapes'
 import { restState, type CoreState, type World } from './core/world'
 import { LINES, type Line, type LineId, type Word } from './lines'
 import { clockAt, traffic, type LogLine } from './log'
-import { loadSound, Sounds } from './sound'
+import { Sounds } from './sound'
 
 export type Phase = 'standby' | 'listening' | 'thinking' | 'speaking' | 'asking' | 'acting' | 'ready'
 export type Topic = 'revenue' | 'visitors' | 'servers'
@@ -45,7 +45,7 @@ export interface AssistantOptions {
   /** Answer anything the assistant does not know itself, for example with a language model. */
   onAsk?: (question: string) => Promise<string>
   /** Text to speech: return the sentence as audio (a Blob, or the address of a file). Without it the browser's voice is used. */
-  onSpeak?: (text: string) => Promise<Blob | string>
+  onSpeak?: (text: string, signal?: AbortSignal) => Promise<import('./playback').Speech>
   /** Speech to text: gets what the microphone heard, returns the words. Without it the browser's own recognition is used. */
   onTranscribe?: (audio: Blob) => Promise<string>
 }
@@ -201,13 +201,14 @@ export class Assistant {
       this.to({ think: 1 }, 0.4)
       let reply = 'Posso falar de receita, GTA, ambientes e do bloqueio do funil. Diga atualizar.'
       try {
-        if (this.options.onAsk) reply = await this.options.onAsk(text)
+        if (this.options.onAsk) reply = await this.guard(this.options.onAsk(text))
         else await this.wait(0.7)
-      } catch {
+      } catch (err) {
+        if (err === CANCELLED) throw err
         reply = 'Não consegui responder agora. Pergunte de novo.'
       }
       this.to({ think: 0 }, 0.4)
-      await this.read(reply)
+      if (reply) await this.read(reply)
       await this.settle()
     })
   }
@@ -216,6 +217,7 @@ export class Assistant {
     this.mic = level
     this.to({ listen: level ? 1 : 0 }, 0.3)
     if (level) {
+      this.cancel()
       this.sounds.hush()
       this.voice = null
       this.set({ phase: this.view.phase === 'standby' ? 'standby' : 'listening' })
@@ -444,7 +446,7 @@ export class Assistant {
     if (line.who === 'jarvis' && this.view.phase !== 'acting') this.set({ phase: 'speaking' })
     this.set({ caption: { who: line.who, words: line.words, n: (this.view.caption?.n ?? 0) + 1 } })
     this.voice = { line, at: this.now, cues, ran: 0 }
-    this.sounds.speak(line.src)
+    if (line.src && !this.sounds.muted) void this.sounds.speak(line.src, this.sounds.begin(), () => {}).catch(() => {})
     await this.wait(line.seconds + tail)
   }
   /** Put a sentence on screen all at once. */
@@ -455,26 +457,39 @@ export class Assistant {
   /** Read out a sentence there is no sound file of: with `onSpeak`, or else with the browser's own voice. */
   private async read(text: string) {
     const { onSpeak } = this.options
-    const sound = onSpeak && !this.sounds.muted ? await this.guard(onSpeak(text).then(loadSound).catch(() => null)) : null
+    const signal = this.sounds.begin()
+    const started = performance.now()
+    const report = (detail: string) => window.dispatchEvent(new CustomEvent('caju:playback', { detail }))
     let at = 0
     const words: Word[] = text.split(/\s+/).map((t) => {
       const start = at
       at += 0.12 + t.length * 0.052 + (/[.,!?]$/.test(t) ? 0.22 : 0)
       return { text: t, at: start, end: at - 0.04 }
     })
-    if (sound?.seconds) {
-      // spread the words over the real length
-      const k = sound.seconds / at
-      for (const w of words) Object.assign(w, { at: w.at * k, end: w.end * k })
-      at = sound.seconds
-    }
     // no loudness to follow: the core moves with the syllables that are due
     const beat = Array.from({ length: Math.ceil(at * 60) }, (_, i) => Math.round((0.45 + 0.45 * Math.sin(i * 0.42) * Math.sin(i * 0.11)) * 35).toString(36)).join('')
     this.set({ phase: 'speaking', caption: { who: 'jarvis', words, n: (this.view.caption?.n ?? 0) + 1 } })
     this.voice = { line: { src: '', who: 'jarvis', seconds: at, words, level: beat, high: beat }, at: this.now, cues: [], ran: 0 }
-    this.sounds.hush()
-    if (sound) this.sounds.speak(sound.url)
-    else if (!this.sounds.muted && typeof speechSynthesis !== 'undefined') {
+    if (onSpeak && !this.sounds.muted) {
+      let played = false
+      try {
+        const audio = await this.guard(onSpeak(text, signal))
+        signal.throwIfAborted()
+        await this.guard(this.sounds.speak(audio, signal, () => {
+          played = true
+          report('Jarvis PT · VoiceStudio · início em ' + Math.round(performance.now() - started) + ' ms')
+        }))
+        return
+      } catch (err) {
+        if (signal.aborted || err === CANCELLED) throw CANCELLED
+        if (played) {
+          report('VoiceStudio · reprodução interrompida')
+          return
+        }
+      }
+    }
+    if (!this.sounds.muted && typeof speechSynthesis !== 'undefined') {
+      report('Voz do navegador PT-BR · fallback')
       const u = new SpeechSynthesisUtterance(text)
       u.lang = 'pt-BR'
       speechSynthesis.cancel()

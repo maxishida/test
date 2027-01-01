@@ -212,6 +212,9 @@ function Command() {
   /** Open the microphone: its level drives the core, its words end up in the line, the last ones are sent. */
   const listen = async () => {
     if (session.current) return session.current.stop()
+    a.listenTo(() => 0)
+    a.listenTo(null)
+    a.sounds.unlock()
     const Recognition = recogniser()
     const { onTranscribe } = a.options
     if (!Recognition && !onTranscribe)
@@ -244,7 +247,7 @@ function Command() {
       a.listenTo(null)
       setText('')
     }
-    if (onTranscribe) {
+    if (onTranscribe && typeof MediaRecorder !== 'undefined') {
       const tape = new MediaRecorder(stream)
       const parts: Blob[] = []
       const began = performance.now()
@@ -261,7 +264,11 @@ function Command() {
         close()
         if (!spoke) return
         onTranscribe(new Blob(parts, { type: tape.mimeType })).then(
-          (words) => words.trim() && a.hear(words.trim()),
+          (words) => {
+            if (!words.trim()) return
+            window.dispatchEvent(new CustomEvent('caju:heard', { detail: words.trim() }))
+            a.hear(words.trim())
+          },
           () => a.tellYou('Não consegui ouvir. Tenta de novo.'),
         )
       }
