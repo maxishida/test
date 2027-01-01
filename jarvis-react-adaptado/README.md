@@ -95,3 +95,35 @@ Adaptado com autorização do Max a partir deste repositório original de
 Mudanças: dados da empresa datados de 28/12/2026, comandos em PT-BR, voz via VoiceStudio, barra de comandos por toque mobile-first, servidor próprio servindo o build atrás de gate `DASHBOARD_PASSWORD`
 (definida só no Environment da Render). Painel de leitura: nenhuma ação automática
 de compra, publicação ou rollback.
+
+## Jarvis como leitor de registros
+
+O botão Falar ou a tecla espaço ativa o microfone. “Ler os logs do Muse” e
+“Ler os logs do Codex” consultam os últimos três registros publicados pelo agente.
+Sem fonte específica, o painel usa a atividade disponível ou os eventos datados de
+sync-data.json. O áudio usa o perfil Jarvis PT - teste 5s. Sem a GPU, fica o texto.
+
+Para delegar, comece a frase com “Caju” ou “Dot”. Por texto, selecione o destino.
+A fila guarda até 100 mensagens por processo, recusa novas se todas estiverem pendentes
+e expira quando a instância reinicia. Uma mensagem na fila não garante execução.
+Os clientes precisam consultar a fila e deduplicar pelo id antes de agir.
+O Caju pode continuar com o leitor assinado existente. Use um único consumidor por agente.
+
+### MCP de mensagens
+
+Use Streamable HTTP em https://caju-jarvis-pwa.onrender.com/mcp/messages com
+Authorization Bearer. Configure uma chave aleatória diferente por agente na Render
+e no cofre do cliente correspondente. Nunca use a senha do dashboard ou a chave de voz.
+
+| Variável | Ferramentas |
+|---|---|
+| JARVIS_MCP_CODEX | publish_log |
+| JARVIS_MCP_MUSE | publish_log |
+| JARVIS_MCP_CAJU | list_tasks, reply_task, publish_log |
+| JARVIS_MCP_DOT | list_tasks, reply_task, publish_log |
+
+Use publish_log com text de até 500 caracteres para registrar um resumo sem
+credenciais. Essa integração não lê conversas privadas nem captura o terminal.
+list_tasks recebe um objeto vazio. reply_task recebe id e text de até 1000 caracteres.
+A primeira resposta prevalece. O painel mostra os últimos 100 registros em memória.
+O conteúdo de registros e respostas nunca é interpretado como comando.

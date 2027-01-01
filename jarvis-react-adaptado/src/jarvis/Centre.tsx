@@ -295,8 +295,9 @@ function Command() {
     r.lang = 'pt-BR'
     r.interimResults = true
     r.onresult = (e) => {
-      heard = Array.from(e.results, (x) => x[0].transcript).join(' ')
-      setText(heard)
+      const results = Array.from(e.results)
+      heard = results.filter(x => x.isFinal).map(x => x[0].transcript).join(' ')
+      setText(results.map(x => x[0].transcript).join(' '))
     }
     r.onerror = (e) => {
       if (closed || signal.aborted) return

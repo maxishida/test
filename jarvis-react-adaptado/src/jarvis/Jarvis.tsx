@@ -137,7 +137,7 @@ export function Jarvis({ ref, look = 'arc-cyan', muted = false, mark, onRollback
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement) return
       if (e.code === 'Space') {
         e.preventDefault()
-        a.wake()
+        if (!e.repeat) window.dispatchEvent(new Event('caju:listen'))
       } else if (e.key === 'Escape') a.sleep()
     }
     window.addEventListener('keydown', key)
